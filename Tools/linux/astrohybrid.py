@@ -24,6 +24,7 @@ RUN = BUILD / "Run"
 RUN_HYBRID = BUILD / "RunHybrid"
 ELF_INPUT = BUILD / "elf-input"
 GAME = ROOT / "Game" / "PPSA21567-app"
+KYTY_PRESETS = ROOT / "Tools" / "KytyPS5-jetsku" / "tools"
 TITLE_ID = "PPSA21567"
 TESTED_VERSION = "01.019.000"
 PREPARED_MARKER = RUN_HYBRID / "_PipelineCache" / "astrohybrid-prepared.txt"
@@ -233,6 +234,30 @@ def cmd_setup(args: argparse.Namespace) -> int:
     return 0
 
 
+# The values Run-AstroHybrid.bat sets over Kyty's settings file, without its Windows thread scheduling.
+PORT_SETTINGS = {
+    "KYTY_BUFFER_RANGE_FIXES": "1",  # cloth, blankets and bubbles break into stray polygons without it
+    "KYTY_DISPATCH_OVERLAP": "0",  # overlapping compute work can hang a PC graphics card
+    "KYTY_HANG_WATCHDOG": "0",  # only records diagnostics, and costs the command processor time
+    "KYTY_TEXTURE_MEMO_SLOTS": "32768",  # Sky Garden binds more textures per frame than the default holds
+    "KYTY_SUBMIT_MIN_INTERVAL_US": "500",
+    "KYTY_GFX_SLICE_DRAWS": "512",
+}
+
+
+def kyty_settings() -> dict[str, str]:
+    """Kyty's settings file with its Astro Bot values and the port's own on top."""
+    settings = {}
+    for name in ("u59-preset.json", f"u59-preset.{TITLE_ID}.json"):
+        path = KYTY_PRESETS / name
+        try:
+            settings |= {key: str(value) for key, value in json.loads(path.read_text(encoding="utf-8")).items()}
+        except (OSError, ValueError, AttributeError) as error:
+            log(f"== running without Kyty's settings file, {path} is not usable: {error}")
+            return PORT_SETTINGS
+    return {name: value for name, value in settings.items() if value} | PORT_SETTINGS
+
+
 def refresh_runtime(runtime: Path) -> None:
     """Copy the package's libraries over the ones setup put in the runtime, when a newer package was extracted."""
     packaged = {item.name: item for item in find_libs().iterdir() if item.suffix in (".prx", ".so")}
@@ -280,6 +305,10 @@ def launch_environment(args: argparse.Namespace) -> dict[str, str]:
         # Run Kyty's upload DMA on an async compute queue (Linux patch 0009): RADV exposes no
         # transfer-only queue, so it was off on AMD. ~+7% at 4K. KYTY_UPLOAD_DMA_COMPUTE=0 (or --env) opts out.
         env.setdefault("KYTY_UPLOAD_DMA_COMPUTE", "1")
+        # Kyty's settings file only fills what nothing above and no one else set. ASTROHYBRID_KYTY_PRESET=0 leaves it out.
+        if dict(args.env).get("ASTROHYBRID_KYTY_PRESET", env.get("ASTROHYBRID_KYTY_PRESET")) != "0":
+            for name, value in kyty_settings().items():
+                env.setdefault(name, value)
     for name, value in args.env:
         env[name] = value
     return env

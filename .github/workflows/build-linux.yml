@@ -159,7 +159,12 @@ jobs:
         with:
           name: linux-kyty-gpu
           retention-days: 1
-          path: Build/kyty-gpu/kyty_gpu.so
+          if-no-files-found: error
+          # With several paths the artifact keeps the folders below the checkout.
+          path: |
+            Build/kyty-gpu/kyty_gpu.so
+            Tools/KytyPS5-jetsku/tools/u59-preset.json
+            Tools/KytyPS5-jetsku/tools/u59-preset.PPSA21567.json
 
   build-gui:
     if: ${{ !inputs.tests_only }}
@@ -211,7 +216,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: linux-kyty-gpu
-          path: dist/stage/Build/kyty-gpu
+          path: dist/stage
 
       - uses: actions/download-artifact@v4
         with:
@@ -244,6 +249,8 @@ jobs:
 
           ls -lh "$STAGE/AstroHybrid" \
                  "$STAGE/Build/kyty-gpu/kyty_gpu.so" \
+                 "$STAGE/Tools/KytyPS5-jetsku/tools/u59-preset.json" \
+                 "$STAGE/Tools/KytyPS5-jetsku/tools/u59-preset.PPSA21567.json" \
                  "$STAGE/Build/anyps5-hybrid/core/relinker/relinker" \
                  "$STAGE/Build/anyps5-hybrid/core/libs/libs/libkernel.prx" \
                  "$STAGE/Build/anyps5-hybrid/core/libs/libs/libc.prx" \
