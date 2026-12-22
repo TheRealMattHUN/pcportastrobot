@@ -17,7 +17,7 @@ rerunning game setup with an older download. See [the ZAR guide](../Docs/ZAR.md)
 The game executable (`AstroBot*.exe`) is not in the download: the setup converts each player's own dump.
 
 This is the barebones build. It has nothing the PS5 version lacks: no DLSS, FSR, XeSS, frame generation,
-Reflex, frame-rate or game-speed options, cheats, overlays or trophy popups. Input is limited to the DualSense.
+Reflex, frame-rate or game-speed options, cheats, overlays or trophy popups. Input is a DualSense, a keyboard and a mouse.
 
 ## Getting the sources
 
@@ -70,6 +70,32 @@ patch fingerprint and count, source tree). A build that skips the wrapper has no
 `Tools/hybrid/make_run_hybrid.py` and `Tools/release/make_release.ps1` refuse its DLL.
 `make_run_hybrid.py` copies the DLL, PDB and record together from one build folder after checking the
 SHA-256 (`--stage-runtime <build>` does only that).
+
+### Keyboard and mouse
+
+Patch `0008` holds the keyboard and mouse input. `ASTROHYBRID_KEYMAP=<path>` names a UTF-8 text file that replaces the
+whole default layout. A relative path starts at `Build/RunHybrid`. Without a readable file the built-in layout applies,
+which is the one in the [README](../README.md#keyboard-and-mouse).
+
+```
+# One Control=Input per line. A line that starts with # is a comment.
+LeftStickUp=W
+Cross=Space
+Cross=Return
+Square=Mouse:Left
+MouseSensitivity=1.0
+MouseInvertY=0
+```
+
+- **Controls:** `LeftStick` and `RightStick` followed by `Up`, `Down`, `Left` or `Right`, `Cross`, `Square`, `Triangle`,
+  `Circle`, `L1`, `R1`, `L2`, `R2`, `L3`, `R3`, `Options`, `Up`, `Down`, `Left`, `Right`, `TouchPad`, `TouchPadSwipe`
+  followed by a direction, `Tilt` and `Shake`. One control can have several inputs.
+- **Inputs:** SDL3 scancode names such as `Left Ctrl`, which mean a position on the keyboard, or `Mouse:Left`,
+  `Mouse:Right`, `Mouse:Middle`, `Mouse:X1` and `Mouse:X2`. The last line for an input counts. F1, F2, F7, F8 and F11 are reserved.
+- **Mouse:** `MouseSensitivity` goes from 0.1 to 5.0. `MouseInvertY=1` inverts the camera, not the tilt.
+
+The game's error output names every line that was skipped. The constants for the feel of the camera, the tilt and the
+shake are at the top of `src/libs/hostPad.cpp`.
 
 ## AnyPS5 system libraries and relinker
 

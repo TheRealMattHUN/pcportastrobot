@@ -135,6 +135,10 @@ starts the game without them.
 
 "Uninstall AstroHybrid" on the Installation page keeps your saves in `Build/RunHybrid/_sd_mem`.
 
+The game is played with a DualSense, or with the [keyboard and mouse](../README.md#keyboard-and-mouse).
+`--env ASTROHYBRID_KEYMAP <file>` starts it with your own keys. [Source/README.md](../Source/README.md#keyboard-and-mouse)
+describes the file.
+
 ## Troubleshooting
 
 - `kyty_gpu.so ... cannot allocate memory in static TLS block`: libkernel loads
