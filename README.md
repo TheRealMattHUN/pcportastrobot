@@ -66,6 +66,12 @@ Your saves are in `Build/RunHybrid/_sd_mem`. Repairing, rebuilding or removing t
 |---|---|---|
 | ![Home page](docs/screenshots/app-home.png) | ![Graphics page](docs/screenshots/app-graphics.png) | ![Controller page](docs/screenshots/app-controller.png) |
 
+The Linux launcher looks the same:
+
+| Home | Controller |
+|---|---|
+| ![Linux home page](docs/screenshots/linux-home.png) | ![Linux controller page](docs/screenshots/linux-controller.png) |
+
 ![Sky Garden](docs/screenshots/gameplay-skygarden.png)
 
 ## Credits
