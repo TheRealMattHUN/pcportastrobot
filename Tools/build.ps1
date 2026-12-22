@@ -30,7 +30,7 @@ if (-not $SkipToolchain) {
 }
 
 $env:PATH = "$Tools\winlibs\mingw64\bin;C:\Program Files\Git\cmd;C:\Program Files\Git\usr\bin;$env:PATH"
-$env:SSL_CERT_FILE = 'C:\Program Files\Git\mingw64\etc\ssl\certs\ca-bundle.crt'
+$env:SSL_CERT_FILE = 'C:\Program Files\Git\usr\ssl\certs\ca-bundle.crt'
 $B = "$Root\Build\anyps5"
 if (-not $SkipBuild) {
     Step 'Configuring AnyPS5'
