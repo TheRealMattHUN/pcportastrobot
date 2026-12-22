@@ -16,16 +16,19 @@ The keymap file and the default layout follow Mücahit Püren's key bindings in 
  CMakeLists.txt                                |  10 +
  src/graphics/presentation/systemOverlay.cpp   |   4 +
  src/graphics/presentation/systemOverlay.h     |   2 +
- .../presentation/window/hostInput.cpp         | 301 +++++++++-
+ .../presentation/window/hostInput.cpp         | 328 ++++++++-
  src/graphics/presentation/window/hostInput.h  |   4 +
  src/graphics/presentation/window/window.cpp   |   5 +-
- src/libs/controller.cpp                       | 201 +++++--
- src/libs/controller.h                         |  42 +-
- src/libs/hostPad.cpp                          | 329 +++++++++++
- src/libs/hostPad.h                            |  88 +++
+ src/hybrid/kytyGpuBridge.cpp                  |   9 +-
+ src/hybrid/padTouchSlots.h                    |  51 ++
+ src/libs/controller.cpp                       | 221 ++++--
+ src/libs/controller.h                         |  44 +-
+ src/libs/hostPad.cpp                          | 339 +++++++++
+ src/libs/hostPad.h                            |  92 +++
  src/libs/padMath.h                            |  39 ++
- tests/HostInputTests.cpp                      | 536 ++++++++++++++++++
- 12 files changed, 1508 insertions(+), 53 deletions(-)
+ tests/HostInputTests.cpp                      | 641 ++++++++++++++++++
+ 14 files changed, 1728 insertions(+), 61 deletions(-)
+ create mode 100644 src/hybrid/padTouchSlots.h
  create mode 100644 src/libs/hostPad.cpp
  create mode 100644 src/libs/hostPad.h
  create mode 100644 src/libs/padMath.h
@@ -99,10 +102,10 @@ index 0b2384d895d68a976b9f4e09e76a5f02492c3b34..c3076ea8ec56938dfec26aba7c7f95e1
  
  class SystemOverlay final {
 diff --git a/src/graphics/presentation/window/hostInput.cpp b/src/graphics/presentation/window/hostInput.cpp
-index 245d7fbc333d33c7e8a5b39d84444b8f06dc219a..26a15971198d7d6ea015ff6f8a331604aab5bfd3 100644
+index 245d7fbc333d33c7e8a5b39d84444b8f06dc219a..57f619135ead5427818567925773f6ea6dab6a79 100644
 --- a/src/graphics/presentation/window/hostInput.cpp
 +++ b/src/graphics/presentation/window/hostInput.cpp
-@@ -5,9 +5,20 @@
+@@ -5,9 +5,21 @@
  #include "common/assert.h"
  #include "common/emulatorConfig.h"
  #include "libs/controller.h"
@@ -111,6 +114,7 @@ index 245d7fbc333d33c7e8a5b39d84444b8f06dc219a..26a15971198d7d6ea015ff6f8a331604
  #include <algorithm>
 +#include <array>
 +#include <charconv>
++#include <cmath>
  #include <cstdint>
 +#include <cstdio>
 +#include <cstdlib>
@@ -123,7 +127,7 @@ index 245d7fbc333d33c7e8a5b39d84444b8f06dc219a..26a15971198d7d6ea015ff6f8a331604
  
  namespace Libs::Graphics {
  
-@@ -18,6 +29,250 @@ constexpr uint64_t CURSOR_IDLE_HIDE_MS = 2000;
+@@ -18,6 +30,275 @@ constexpr uint64_t CURSOR_IDLE_HIDE_MS = 2000;
  SDL_Window* g_window         = nullptr;
  uint64_t    g_cursor_hide_at = 0;
  
@@ -181,10 +185,11 @@ index 245d7fbc333d33c7e8a5b39d84444b8f06dc219a..26a15971198d7d6ea015ff6f8a331604
 +
 +std::array<bool, INPUT_COUNT>                   g_held {};
 +std::array<int, Controller::HOST_CONTROL_COUNT> g_control_inputs {}; // held inputs per control
-+bool                                            g_captured       = false;
-+bool                                            g_freed_with_key = false; // only F7 or a click captures again
++bool                                            g_mouse_plays    = false; // the game receives the mouse
++bool                                            g_captured       = false; // the cursor is hidden and held
++bool                                            g_freed_with_key = false; // only F7 or a click takes the mouse again
 +bool                                            g_suspended      = false;
-+bool                                            g_resume_capture = false;
++bool                                            g_resume_mouse   = false;
 +
 +std::optional<std::size_t> InputFromName(std::string_view name) {
 +	static constexpr std::array mouse_buttons = {
@@ -227,15 +232,19 @@ index 245d7fbc333d33c7e8a5b39d84444b8f06dc219a..26a15971198d7d6ea015ff6f8a331604
 +	if (name == "MouseSensitivity") {
 +		float sensitivity = 0.0f;
 +		const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), sensitivity);
-+		if (error != std::errc {} || end != value.data() + value.size() || !(sensitivity > 0.0f)) {
++		if (error != std::errc {} || end != value.data() + value.size() || !std::isfinite(sensitivity) ||
++		    sensitivity <= 0.0f) {
 +			return false;
 +		}
 +		keymap.mouse_sensitivity = std::clamp(sensitivity, 0.1f, 5.0f);
 +		return true;
 +	}
 +	if (name == "MouseInvertY") {
++		if (value != "0" && value != "1") {
++			return false;
++		}
 +		keymap.mouse_invert_y = value == "1";
-+		return value == "0" || value == "1";
++		return true;
 +	}
 +	const auto control = Controller::HostControlFromName(name);
 +	const auto input   = InputFromName(value);
@@ -302,23 +311,36 @@ index 245d7fbc333d33c7e8a5b39d84444b8f06dc219a..26a15971198d7d6ea015ff6f8a331604
 +	Controller::ReleaseHostControls();
 +}
 +
-+void SetCaptured(bool captured) {
-+	if (g_captured == captured) {
++// Where the system cannot hold the cursor (Wayland without pointer constraints), the mouse still plays, but
++// the camera stops when the cursor reaches the edge of the screen.
++void TakeMouse() {
++	if (g_mouse_plays) {
 +		return;
 +	}
-+	if (!SDL_SetWindowRelativeMouseMode(g_window, captured) && captured) {
-+		std::fprintf(stderr, "[astrohybrid 1] mouse: cannot be captured: %s\n", SDL_GetError());
-+		return;
-+	}
-+	g_captured = captured;
-+	if (captured) {
-+		g_freed_with_key = false;
++	g_mouse_plays    = true;
++	g_freed_with_key = false;
++	g_captured       = SDL_SetWindowRelativeMouseMode(g_window, true);
++	if (g_captured) {
 +		g_cursor_hide_at = 0;
-+		return;
++	} else {
++		std::fprintf(stderr, "[astrohybrid 1] mouse: the cursor cannot be captured: %s\n", SDL_GetError());
 +	}
++}
++
++void FreeMouse() {
++	g_mouse_plays = false;
 +	for (uint8_t button = SDL_BUTTON_LEFT; button <= SDL_BUTTON_X2; button++) {
 +		SetInput(MouseInput(button), false);
 +	}
++	if (!g_captured) {
++		return;
++	}
++	if (!SDL_SetWindowRelativeMouseMode(g_window, false)) {
++		// g_captured stays set, so that F7 and focus loss try again.
++		std::fprintf(stderr, "[astrohybrid 1] mouse: the cursor cannot be released: %s\n", SDL_GetError());
++		return;
++	}
++	g_captured = false;
 +	if (Config::HideCursorEnabled()) {
 +		SDL_ShowCursor();
 +		g_cursor_hide_at = SDL_GetTicks() + CURSOR_IDLE_HIDE_MS;
@@ -335,17 +357,22 @@ index 245d7fbc333d33c7e8a5b39d84444b8f06dc219a..26a15971198d7d6ea015ff6f8a331604
 +	}
 +	if (key.scancode == SDL_SCANCODE_F7) {
 +		if (key.down) {
-+			g_freed_with_key = g_captured;
-+			SetCaptured(!g_captured);
++			if (g_mouse_plays || g_captured) {
++				FreeMouse();
++				g_freed_with_key = true;
++			} else {
++				TakeMouse();
++			}
 +		}
 +		return;
 +	}
-+	const bool enter = key.scancode == SDL_SCANCODE_RETURN || key.scancode == SDL_SCANCODE_KP_ENTER;
-+	if (key.down && enter && (key.mod & SDL_KMOD_ALT) != 0) {
-+		return; // The window's full-screen shortcut.
++	const bool alt_shortcut = key.scancode == SDL_SCANCODE_RETURN || key.scancode == SDL_SCANCODE_KP_ENTER ||
++	                          key.scancode == SDL_SCANCODE_TAB;
++	if (key.down && alt_shortcut && (key.mod & SDL_KMOD_ALT) != 0) {
++		return; // Full screen, or switching to another window.
 +	}
 +	if (key.down && !g_freed_with_key && g_keymap.controls[key.scancode] != HostControl::None) {
-+		SetCaptured(true);
++		TakeMouse();
 +	}
 +	SetInput(key.scancode, key.down);
 +}
@@ -354,15 +381,17 @@ index 245d7fbc333d33c7e8a5b39d84444b8f06dc219a..26a15971198d7d6ea015ff6f8a331604
 +	if (!IsRealMouse(mouse.which) || mouse.button > SDL_BUTTON_X2) {
 +		return;
 +	}
-+	if (mouse.down && !g_captured) {
-+		SetCaptured(true); // This click only takes the mouse; the game does not see it.
-+		return;
++	if (mouse.down && !g_mouse_plays) {
++		TakeMouse();
++		if (g_captured) {
++			return; // This click only took the mouse; the game does not see it.
++		}
 +	}
 +	SetInput(MouseInput(mouse.button), mouse.down);
 +}
 +
 +void MouseMotionEvent(const SDL_MouseMotionEvent& motion) {
-+	if (!g_captured || !IsRealMouse(motion.which)) {
++	if (!g_mouse_plays || !IsRealMouse(motion.which)) {
 +		return;
 +	}
 +	const bool  tilting = g_control_inputs[static_cast<std::size_t>(HostControl::Tilt)] != 0;
@@ -374,7 +403,7 @@ index 245d7fbc333d33c7e8a5b39d84444b8f06dc219a..26a15971198d7d6ea015ff6f8a331604
  // L2 and R2 arrive as axes. Create, the PS button and mute belong to the console, not to the game.
  uint32_t PadButtonFromSdl(int button) {
  	switch (button) {
-@@ -53,11 +308,11 @@ bool IsCursorActivity(const SDL_Event& event) {
+@@ -53,11 +334,11 @@ bool IsCursorActivity(const SDL_Event& event) {
  		case SDL_EVENT_MOUSE_WHEEL: which = event.wheel.which; break;
  		default: return false;
  	}
@@ -388,16 +417,17 @@ index 245d7fbc333d33c7e8a5b39d84444b8f06dc219a..26a15971198d7d6ea015ff6f8a331604
  		return;
  	}
  	const auto now_ms = SDL_GetTicks();
-@@ -72,6 +327,41 @@ void UpdateCursor(const SDL_Event* event) {
+@@ -72,6 +353,42 @@ void UpdateCursor(const SDL_Event* event) {
  
  } // namespace
  
 +void HostInputEvent(const SDL_Event& event) {
 +	if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
-+		g_resume_capture = false;
-+		SetCaptured(false);
++		g_resume_mouse = false;
++		FreeMouse();
 +		ReleaseInputs();
-+		Controller::ResetInputState();
++		// SDL still reports what a gamepad releases, but no more sensor readings: the last turn would never end.
++		Controller::StopGamepadTurn();
 +		return;
 +	}
 +	if (g_suspended) {
@@ -419,18 +449,18 @@ index 245d7fbc333d33c7e8a5b39d84444b8f06dc219a..26a15971198d7d6ea015ff6f8a331604
 +	}
 +	g_suspended = suspended;
 +	if (suspended) {
-+		g_resume_capture = g_captured;
-+		SetCaptured(false);
++		g_resume_mouse = g_mouse_plays;
++		FreeMouse();
 +		ReleaseInputs();
-+	} else {
-+		SetCaptured(g_resume_capture);
++	} else if (g_resume_mouse) {
++		TakeMouse();
 +	}
 +}
 +
  void HostInputPadButton(int id, int sdl_button, bool down) {
  	if (const auto button = PadButtonFromSdl(sdl_button); button != 0) {
  		Controller::SetButton(id, button, down);
-@@ -80,12 +370,19 @@ void HostInputPadButton(int id, int sdl_button, bool down) {
+@@ -80,12 +397,19 @@ void HostInputPadButton(int id, int sdl_button, bool down) {
  
  void HostInputInit(SDL_Window* window) {
  	g_window = window;
@@ -443,7 +473,7 @@ index 245d7fbc333d33c7e8a5b39d84444b8f06dc219a..26a15971198d7d6ea015ff6f8a331604
  }
  
  void HostInputShutdown() {
-+	SetCaptured(false);
++	FreeMouse();
 +	ReleaseInputs();
 +	g_suspended      = false;
 +	g_freed_with_key = false;
@@ -483,8 +513,99 @@ index 5bfbbc2b96b4957174e4913b2beebab44ff0d451..66609f01d48704d7162ad38d111c0caa
  	if (event->type >= SDL_EVENT_WINDOW_FIRST && event->type <= SDL_EVENT_WINDOW_LAST) {
  		ProcessWindowEvent(event->window);
  		return;
+diff --git a/src/hybrid/kytyGpuBridge.cpp b/src/hybrid/kytyGpuBridge.cpp
+index 48a48ab168789ae2fcb9755d66311b0553d67b91..39dc1d257be008f24b72f28fcd69d58277f262d9 100644
+--- a/src/hybrid/kytyGpuBridge.cpp
++++ b/src/hybrid/kytyGpuBridge.cpp
+@@ -12,6 +12,7 @@
+ 
+ #define KYTY_GPU_BUILDING_DLL
+ #include "hybrid/kytyGpuApi.h"
++#include "hybrid/padTouchSlots.h"
+ 
+ #include "common/abi.h"
+ #include "common/emulatorConfig.h"
+@@ -294,6 +295,7 @@ void Relay() {
+ 	Log(0, "input relay: motion sensors %s", motion ? "-> host" : "not relayed");
+ 	uint32_t         output_seen = 0;
+ 	KytyGpuPadOutput output_applied {};
++	PadTouchSlots    touch_slots;
+ 	while (!g_relay_stop.load(std::memory_order_acquire)) {
+ 		Controller::PadData data {};
+ 		if (Controller::PadReadState(handle, &data) == 0) {
+@@ -306,12 +308,7 @@ void Relay() {
+ 			state.l2        = data.analog_buttons_l2;
+ 			state.r2        = data.analog_buttons_r2;
+ 			state.connected = data.connected ? 1 : 0;
+-			for (int i = 0; i < 2; ++i) {
+-				state.touch[i].active = i < data.touch_data.touch_num ? 1 : 0;
+-				state.touch[i].x      = data.touch_data.touch[i].x;
+-				state.touch[i].y      = data.touch_data.touch[i].y;
+-				state.touch[i].id     = data.touch_data.touch[i].id;
+-			}
++			touch_slots.Place(data.touch_data, state.touch);
+ 			if (motion) {
+ 				constexpr float  gravity = 9.80665f;
+ 				KytyGpuPadMotion sensors {};
+diff --git a/src/hybrid/padTouchSlots.h b/src/hybrid/padTouchSlots.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..eef4253d78372b1bac12c33633608f29d45f45ca
+--- /dev/null
++++ b/src/hybrid/padTouchSlots.h
+@@ -0,0 +1,51 @@
++#ifndef KYTY_HYBRID_PADTOUCHSLOTS_H_
++#define KYTY_HYBRID_PADTOUCHSLOTS_H_
++
++#include "hybrid/kytyGpuApi.h"
++#include "libs/padData.h"
++
++#include <algorithm>
++#include <array>
++
++// The host's pad library tells contacts apart by their slot alone. A contact therefore keeps its slot until it
++// ends, and the slot then stays empty for one report before another contact can use it.
++class PadTouchSlots {
++public:
++	void Place(const Libs::Controller::PadTouchData& touches, KytyGpuPadTouch* slots) {
++		const auto* begin = touches.touch;
++		const auto* end   = begin + touches.touch_num;
++		const auto  before = m_ids;
++		for (std::size_t i = 0; i < m_ids.size(); ++i) {
++			const auto* touch = std::find_if(begin, end, [&](const auto& item) { return item.id == before[i]; });
++			slots[i]          = {};
++			m_ids[i]          = 0;
++			if (touch != end) {
++				Fill(i, *touch, slots);
++			}
++		}
++		for (const auto* touch = begin; touch != end; ++touch) {
++			if (std::find(m_ids.begin(), m_ids.end(), touch->id) != m_ids.end()) {
++				continue;
++			}
++			for (std::size_t i = 0; i < m_ids.size(); ++i) {
++				if (before[i] == 0 && m_ids[i] == 0) {
++					Fill(i, *touch, slots);
++					break;
++				}
++			}
++		}
++	}
++
++private:
++	void Fill(std::size_t slot, const Libs::Controller::PadTouch& touch, KytyGpuPadTouch* slots) {
++		m_ids[slot]        = touch.id;
++		slots[slot].x      = touch.x;
++		slots[slot].y      = touch.y;
++		slots[slot].id     = touch.id;
++		slots[slot].active = 1;
++	}
++
++	std::array<uint8_t, 2> m_ids {}; // 0 is an empty slot; Kyty counts its contacts from 1
++};
++
++#endif /* KYTY_HYBRID_PADTOUCHSLOTS_H_ */
 diff --git a/src/libs/controller.cpp b/src/libs/controller.cpp
-index 5d7f25efcdaf902e014453bdb0a877326c934358..2bf3b30a8fa5f73b66edd98a1ce2dfc62fe43edc 100644
+index 5d7f25efcdaf902e014453bdb0a877326c934358..a3d5c0efbbaed38631807ed8c898690e09454f49 100644
 --- a/src/libs/controller.cpp
 +++ b/src/libs/controller.cpp
 @@ -11,8 +11,10 @@
@@ -508,17 +629,18 @@ index 5d7f25efcdaf902e014453bdb0a877326c934358..2bf3b30a8fa5f73b66edd98a1ce2dfc6
  
  	KYTY_CLASS_NO_COPY(GameController);
  
-@@ -129,6 +132,9 @@ public:
+@@ -129,6 +132,10 @@ public:
  	void SetMotionSensorState(bool enable);
  	void ResetOrientation();
  	void ResetInputState();
 +	void SetHostControl(HostControl control, bool down);
 +	void MoveHostMouse(float x, float y);
 +	void ReleaseHostControls();
++	void StopTurn();
  	void GetConnectionInfo(bool* flag, int* count);
  	void SetVibration(uint8_t large_motor, uint8_t small_motor);
  	int  GetActiveControllerId();
-@@ -148,9 +154,12 @@ private:
+@@ -148,9 +155,12 @@ private:
  
  	const int m_player;
  
@@ -534,7 +656,7 @@ index 5d7f25efcdaf902e014453bdb0a877326c934358..2bf3b30a8fa5f73b66edd98a1ce2dfc6
  	struct VibrationRequest {
  		int      active_id   = -1;
  		uint8_t  large_motor = 0;
-@@ -167,15 +176,22 @@ private:
+@@ -167,15 +177,22 @@ private:
  	Common::Mutex    m_mutex;
  	PortState        m_port_state      = PortState::Uninitialized;
  	std::atomic<int> m_active_id       {-1};
@@ -560,7 +682,7 @@ index 5d7f25efcdaf902e014453bdb0a877326c934358..2bf3b30a8fa5f73b66edd98a1ce2dfc6
  	ControllerState  m_states[STATES_MAX];
  	bool             m_obtained[STATES_MAX] {};
  	uint32_t         m_states_num    = 0;
-@@ -507,7 +523,7 @@ void GameController::SetDevices(int active_id) {
+@@ -507,7 +524,7 @@ void GameController::SetDevices(int active_id) {
  		}
  	}
  
@@ -569,6 +691,14 @@ index 5d7f25efcdaf902e014453bdb0a877326c934358..2bf3b30a8fa5f73b66edd98a1ce2dfc6
  	if (!m_connected && new_connected) {
  		m_connected_count++;
  	}
+@@ -519,7 +536,6 @@ void GameController::SetDevices(int active_id) {
+ 	m_up_reference_valid = false;
+ 	m_states_num    = 0;
+ 	m_first_state   = 0;
+-	m_next_touch_id = 1;
+ 	m_vibration          = {};
+ 	m_vibration_until    = 0;
+ 	m_trigger_effect     = {};
 @@ -543,13 +559,14 @@ static bool PadStateCoalescing() {
  }
  
@@ -650,7 +780,11 @@ index 5d7f25efcdaf902e014453bdb0a877326c934358..2bf3b30a8fa5f73b66edd98a1ce2dfc6
  void GameController::ResetOrientation() {
  	Common::LockGuard lock(m_mutex);
  	m_state.orientation  = {0.0f, 0.0f, 0.0f, 1.0f};
-@@ -788,6 +775,98 @@ void GameController::ResetInputState() {
+@@ -784,10 +771,108 @@ void GameController::ResetInputState() {
+ 	m_state.time    = LibKernel::KernelGetProcessTime();
+ 	m_states_num    = 0;
+ 	m_first_state   = 0;
+-	m_next_touch_id = 1;
  	AddState();
  }
  
@@ -668,6 +802,13 @@ index 5d7f25efcdaf902e014453bdb0a877326c934358..2bf3b30a8fa5f73b66edd98a1ce2dfc6
 +void GameController::ReleaseHostControls() {
 +	Common::LockGuard lock(m_mutex);
 +	m_host.Release();
++	AddState();
++}
++
++void GameController::StopTurn() {
++	Common::LockGuard lock(m_mutex);
++	m_state.gyro = {};
++	m_gyro_time  = 0;
 +	AddState();
 +}
 +
@@ -749,7 +890,7 @@ index 5d7f25efcdaf902e014453bdb0a877326c934358..2bf3b30a8fa5f73b66edd98a1ce2dfc6
  static void StopHostPad(SDL_Gamepad* pad) {
  	if (SDL_GetGamepadType(pad) == SDL_GAMEPAD_TYPE_PS5) {
  		DualSenseEffects effect {};
-@@ -916,11 +995,12 @@ bool GameController::SetTriggerEffect(const PadTriggerEffectParam& param) {
+@@ -916,11 +1001,12 @@ bool GameController::SetTriggerEffect(const PadTriggerEffectParam& param) {
  
  void GameController::GetTriggerEffectState(int32_t* state) {
  	Common::LockGuard lock(m_mutex);
@@ -764,7 +905,7 @@ index 5d7f25efcdaf902e014453bdb0a877326c934358..2bf3b30a8fa5f73b66edd98a1ce2dfc6
  		               : 0;
  	}
  	// The first changes, for reports from games whose trigger actions still do not react.
-@@ -929,7 +1009,7 @@ void GameController::GetTriggerEffectState(int32_t* state) {
+@@ -929,7 +1015,7 @@ void GameController::GetTriggerEffectState(int32_t* state) {
  	if (reports < 32 && (state[0] != last[0] || state[1] != last[1])) {
  		std::fprintf(stderr, "Pad: trigger state %d,%d (modes %u,%u, travel %d,%d)\n", state[0], state[1],
  		             m_state_effect.command[0].mode, m_state_effect.command[1].mode,
@@ -773,16 +914,17 @@ index 5d7f25efcdaf902e014453bdb0a877326c934358..2bf3b30a8fa5f73b66edd98a1ce2dfc6
  		last = {state[0], state[1]};
  		reports++;
  	}
-@@ -988,7 +1068,7 @@ void GameController::ReadState(ControllerState* state, bool* flag, int* count) {
+@@ -988,7 +1074,8 @@ void GameController::ReadState(ControllerState* state, bool* flag, int* count) {
  
  	*flag  = m_connected;
  	*count = m_connected_count;
 -	*state = m_state;
 +	*state = Merged();
++	m_host.MarkRead(LibKernel::KernelGetProcessTime());
  }
  
  int GameController::ReadStates(ControllerState* states, int states_num, bool* flag, int* count) {
-@@ -1002,6 +1082,11 @@ int GameController::ReadStates(ControllerState* states, int states_num, bool* fl
+@@ -1002,6 +1089,12 @@ int GameController::ReadStates(ControllerState* states, int states_num, bool* fl
  	*flag  = m_connected;
  	*count = m_connected_count;
  
@@ -790,11 +932,12 @@ index 5d7f25efcdaf902e014453bdb0a877326c934358..2bf3b30a8fa5f73b66edd98a1ce2dfc6
 +	if (!m_host.Idle()) {
 +		AddState();
 +	}
++	m_host.MarkRead(LibKernel::KernelGetProcessTime());
 +
  	int ret_num = 0;
  
  	if (m_connected) {
-@@ -1119,6 +1204,24 @@ void ResetInputState() {
+@@ -1119,6 +1212,32 @@ void ResetInputState() {
  	}
  }
  
@@ -816,10 +959,18 @@ index 5d7f25efcdaf902e014453bdb0a877326c934358..2bf3b30a8fa5f73b66edd98a1ce2dfc6
 +	}
 +}
 +
++void StopGamepadTurn() {
++	for (const auto& player: g_players) {
++		if (player != nullptr) {
++			player->StopTurn();
++		}
++	}
++}
++
  int GetActiveControllerId() {
  	return g_players[0] != nullptr ? g_players[0]->GetActiveControllerId() : -1;
  }
-@@ -1127,7 +1230,7 @@ bool IsPlayerConnected(int player) {
+@@ -1127,7 +1246,7 @@ bool IsPlayerConnected(int player) {
  	if (player < 0 || player >= Config::MAX_PLAYERS || g_players[player] == nullptr) {
  		return false;
  	}
@@ -829,7 +980,7 @@ index 5d7f25efcdaf902e014453bdb0a877326c934358..2bf3b30a8fa5f73b66edd98a1ce2dfc6
  
  bool GameController::PadOpenArgsAreValid(int user_id, int type, int index) const {
 diff --git a/src/libs/controller.h b/src/libs/controller.h
-index f8ab20df448a2efb5cb7acf087b22a653895d476..f23d55b9affd22165bc1c2adc511e650ee51556f 100644
+index f8ab20df448a2efb5cb7acf087b22a653895d476..fc6d4caf88068b3690a1c43d7bb9d4c84bfc7c34 100644
 --- a/src/libs/controller.h
 +++ b/src/libs/controller.h
 @@ -53,6 +53,41 @@ enum class Axis {
@@ -874,7 +1025,7 @@ index f8ab20df448a2efb5cb7acf087b22a653895d476..f23d55b9affd22165bc1c2adc511e650
  struct PadControllerInformation;
  struct PadData;
  struct PadVibrationParam;
-@@ -77,9 +112,14 @@ void SetButton(int id, uint32_t button, bool down);
+@@ -77,9 +112,16 @@ void SetButton(int id, uint32_t button, bool down);
  void SetAxis(int id, Axis axis, int value);
  void SetTouchPad(int id, int finger, bool down, float x, float y);
  void SetSensor(int id, Sensor sensor, const float* data, uint64_t time_us);
@@ -884,6 +1035,8 @@ index f8ab20df448a2efb5cb7acf087b22a653895d476..f23d55b9affd22165bc1c2adc511e650
 +void SetHostControl(HostControl control, bool down);
 +void MoveHostMouse(float x, float y);
 +void ReleaseHostControls();
++// Sets the gamepads' angular velocity to rest until their next reading.
++void StopGamepadTurn();
  int  GetActiveControllerId();
 -// True when the player has a gamepad assigned.
 +// True when the player has a gamepad assigned, and always for player 1, who has the keyboard.
@@ -892,10 +1045,10 @@ index f8ab20df448a2efb5cb7acf087b22a653895d476..f23d55b9affd22165bc1c2adc511e650
  enum class Setting { SpeakerVolume, VibrationIntensity, TriggerEffectIntensity };
 diff --git a/src/libs/hostPad.cpp b/src/libs/hostPad.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..41d6dc0449dcfd2e6e960ad3dc7e24610eada78c
+index 0000000000000000000000000000000000000000..eadb9baf6bf2906f5facf6b96c4c1a07f2dc1160
 --- /dev/null
 +++ b/src/libs/hostPad.cpp
-@@ -0,0 +1,329 @@
+@@ -0,0 +1,339 @@
 +#include "libs/hostPad.h"
 +
 +#include <algorithm>
@@ -941,7 +1094,7 @@ index 0000000000000000000000000000000000000000..41d6dc0449dcfd2e6e960ad3dc7e2461
 +constexpr float    SWIPE_LENGTH = 0.6f; // of the touchpad
 +// Pause that makes the game see two touches instead of one that jumps.
 +constexpr uint64_t TOUCH_GAP_US = 20000;
-+// A shorter press lasts this long, so that the game cannot miss it between two frames.
++// Every press lasts this long after the first read, so that the game cannot miss it between two frames.
 +constexpr uint64_t MIN_PRESS_US = 20000;
 +} // namespace Tuning
 +
@@ -1022,7 +1175,7 @@ index 0000000000000000000000000000000000000000..41d6dc0449dcfd2e6e960ad3dc7e2461
 +	if (!down) {
 +		return;
 +	}
-+	m_held_until[index] = now_us + Tuning::MIN_PRESS_US;
++	m_unread[index] = true;
 +	if (control >= HostControl::TouchPadSwipeUp && control <= HostControl::TouchPadSwipeRight) {
 +		const bool touching = m_state.touch || m_swipe != HostControl::None;
 +		m_swipe             = control;
@@ -1031,24 +1184,35 @@ index 0000000000000000000000000000000000000000..41d6dc0449dcfd2e6e960ad3dc7e2461
 +}
 +
 +void HostPad::MoveMouse(float x, float y) {
-+	m_idle = false;
-+	m_mouse[0] += x;
-+	m_mouse[1] += y;
++	m_idle       = false;
++	auto& counts = m_down[static_cast<std::size_t>(HostControl::Tilt)] ? m_tilt_counts : m_camera_counts;
++	counts[0] += x;
++	counts[1] += y;
 +}
 +
 +void HostPad::Release() {
-+	m_idle           = false;
-+	m_down           = {};
-+	m_held_until     = {};
-+	m_mouse          = {};
-+	m_camera_waiting = {};
++	m_idle          = false;
++	m_down          = {};
++	m_unread        = {};
++	m_held_until    = {};
++	m_tilt_counts   = {};
++	m_camera_counts = {};
 +	m_camera_moves.clear();
 +	m_swipe = HostControl::None;
 +}
 +
 +bool HostPad::Held(HostControl control, uint64_t now_us) const {
 +	const auto index = static_cast<std::size_t>(control);
-+	return m_down[index] || now_us < m_held_until[index];
++	return m_down[index] || m_unread[index] || now_us < m_held_until[index];
++}
++
++void HostPad::MarkRead(uint64_t now_us) {
++	for (std::size_t i = 0; i < m_unread.size(); i++) {
++		if (m_unread[i]) {
++			m_unread[i]     = false;
++			m_held_until[i] = now_us + Tuning::MIN_PRESS_US;
++		}
++	}
 +}
 +
 +// The four directions of a stick follow each other in HostControl: up, down, left, right.
@@ -1091,16 +1255,14 @@ index 0000000000000000000000000000000000000000..41d6dc0449dcfd2e6e960ad3dc7e2461
 +// speed is a moving average with triangular weights: a movement fades in and out within 2 smoothing
 +// periods, and values read one period apart always add up to the whole distance.
 +void HostPad::AdvanceCamera(uint64_t now_us, float dt) {
-+	m_camera_waiting[0] += m_mouse[0];
-+	m_camera_waiting[1] += m_mouse[1];
-+	Vec2        used     = m_camera_waiting;
++	Vec2        used     = m_camera_counts;
 +	const float distance = std::hypot(used[0], used[1]);
 +	if (const float most = Tuning::CAMERA_FULL_SPEED * dt; distance > most) {
 +		const float backlog = std::min(distance - most, Tuning::CAMERA_FULL_SPEED * Tuning::CAMERA_BACKLOG_S);
-+		m_camera_waiting    = {used[0] * backlog / distance, used[1] * backlog / distance};
++		m_camera_counts     = {used[0] * backlog / distance, used[1] * backlog / distance};
 +		used                = {used[0] * most / distance, used[1] * most / distance};
 +	} else {
-+		m_camera_waiting = {};
++		m_camera_counts = {};
 +	}
 +	if (used[0] != 0.0f || used[1] != 0.0f) {
 +		m_camera_moves.push_back({now_us, used});
@@ -1140,22 +1302,31 @@ index 0000000000000000000000000000000000000000..41d6dc0449dcfd2e6e960ad3dc7e2461
 +	}
 +}
 +
++// Lets go without swinging on in the direction the mouse was moving.
++void HostPad::Spring::Release() {
++	target = 0.0f;
++	if (value * velocity > 0.0f) {
++		velocity = 0.0f;
++	}
++}
++
 +void HostPad::AdvanceMotion(bool tilting, bool shaking, float dt) {
-+	if (!tilting) {
-+		m_turn.target  = 0.0f;
-+		m_pitch.target = 0.0f;
-+	} else {
-+		if (!m_tilting) {
-+			m_turn.target  = m_turn.value;
-+			m_pitch.target = m_pitch.value;
-+		}
++	if (tilting && !m_tilting) {
++		m_turn.target  = m_turn.value;
++		m_pitch.target = m_pitch.value;
++	} else if (!tilting && m_tilting) {
++		m_turn.Release();
++		m_pitch.Release();
++	}
++	if (tilting) {
 +		const auto move = [](Spring& spring, float counts) {
 +			spring.target = std::clamp(spring.target + counts * Tuning::TILT_PER_COUNT, -Tuning::TILT_LIMIT,
 +			                           Tuning::TILT_LIMIT);
 +		};
-+		move(m_turn, m_mouse[0]);
-+		move(m_pitch, -m_mouse[1]);
++		move(m_turn, m_tilt_counts[0]);
++		move(m_pitch, -m_tilt_counts[1]);
 +	}
++	m_tilt_counts     = {};
 +	m_tilting         = tilting;
 +	const float speed = tilting ? Tuning::TILT_FOLLOW_SPEED : Tuning::TILT_RETURN_SPEED;
 +	m_turn.Advance(speed, dt);
@@ -1199,17 +1370,9 @@ index 0000000000000000000000000000000000000000..41d6dc0449dcfd2e6e960ad3dc7e2461
 +	// Several readers can ask for the state at almost the same time; a speed needs a real interval.
 +	constexpr uint64_t min_step_us = 1000;
 +	if (now_us >= m_time_us + min_step_us) {
-+		const float dt      = static_cast<float>(now_us - m_time_us) * 0.000001f;
-+		const bool  tilting = Held(HostControl::Tilt, now_us);
-+		AdvanceMotion(tilting, Held(HostControl::Shake, now_us), dt);
-+		if (tilting) {
-+			m_camera_waiting = {};
-+			m_camera_moves.clear();
-+			m_camera_stick = {};
-+		} else {
-+			AdvanceCamera(now_us, dt);
-+		}
-+		m_mouse   = {};
++		const float dt = static_cast<float>(now_us - m_time_us) * 0.000001f;
++		AdvanceMotion(Held(HostControl::Tilt, now_us), Held(HostControl::Shake, now_us), dt);
++		AdvanceCamera(now_us, dt);
 +		m_time_us = now_us;
 +	}
 +
@@ -1219,18 +1382,18 @@ index 0000000000000000000000000000000000000000..41d6dc0449dcfd2e6e960ad3dc7e2461
 +		m_state.right_stick = m_camera_stick;
 +	}
 +
-+	m_idle = !pressed && !m_state.motion && m_swipe == HostControl::None && m_mouse == Vec2 {} &&
-+	         m_camera_waiting == Vec2 {} && m_camera_moves.empty();
++	m_idle = !pressed && !m_state.motion && m_swipe == HostControl::None &&
++	         m_tilt_counts == Vec2 {} && m_camera_counts == Vec2 {} && m_camera_moves.empty();
 +	return m_state;
 +}
 +
 +} // namespace Libs::Controller
 diff --git a/src/libs/hostPad.h b/src/libs/hostPad.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..580857a5fff2d85b611ac68a3536987aa834b7ae
+index 0000000000000000000000000000000000000000..cc5ad5e2677f32a185df60f329c80ef3a0944e45
 --- /dev/null
 +++ b/src/libs/hostPad.h
-@@ -0,0 +1,88 @@
+@@ -0,0 +1,92 @@
 +#ifndef EMULATOR_INCLUDE_EMULATOR_HOST_PAD_H_
 +#define EMULATOR_INCLUDE_EMULATOR_HOST_PAD_H_
 +
@@ -1274,6 +1437,8 @@ index 0000000000000000000000000000000000000000..580857a5fff2d85b611ac68a3536987a
 +
 +	// Moves the camera, the tilt, the shake and the swipe on to now_us.
 +	const HostPadState& Advance(uint64_t now_us);
++	// The game has seen the last state. Until then every press stays down.
++	void MarkRead(uint64_t now_us);
 +	// True when the last state was at rest and nothing has happened since.
 +	[[nodiscard]] bool Idle() const { return m_idle; }
 +
@@ -1289,6 +1454,7 @@ index 0000000000000000000000000000000000000000..580857a5fff2d85b611ac68a3536987a
 +		float velocity = 0.0f;
 +
 +		void               Advance(float speed, float dt);
++		void               Release();
 +		[[nodiscard]] bool AtRest() const { return value == target && velocity == 0.0f; }
 +	};
 +
@@ -1299,12 +1465,13 @@ index 0000000000000000000000000000000000000000..580857a5fff2d85b611ac68a3536987a
 +	void               AdvanceMotion(bool tilting, bool shaking, float dt);
 +
 +	std::array<bool, HOST_CONTROL_COUNT>     m_down {};
++	std::array<bool, HOST_CONTROL_COUNT>     m_unread {};
 +	std::array<uint64_t, HOST_CONTROL_COUNT> m_held_until {};
 +	HostPadState                             m_state;
 +	uint64_t                                 m_time_us = 0;
 +	bool                                     m_idle    = true;
-+	Vec2                                     m_mouse {}; // counts since the last step
-+	Vec2                                     m_camera_waiting {};
++	Vec2                                     m_tilt_counts {}; // since the last step
++	Vec2                                     m_camera_counts {}; // not passed on to the stick yet
 +	std::deque<Motion>                       m_camera_moves;
 +	Vec2                                     m_camera_stick {};
 +	bool                                     m_tilting = false;
@@ -1366,10 +1533,10 @@ index 0000000000000000000000000000000000000000..fdb298ebe91c8b3d6dc58d606920a644
 +#endif /* EMULATOR_INCLUDE_EMULATOR_PAD_MATH_H_ */
 diff --git a/tests/HostInputTests.cpp b/tests/HostInputTests.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..c04d922a9a47c850c6ef4e3b259463fb472cb0e0
+index 0000000000000000000000000000000000000000..db81bf54b17b99b64c4ca9a3b633f9a2a1e9f8c2
 --- /dev/null
 +++ b/tests/HostInputTests.cpp
-@@ -0,0 +1,536 @@
+@@ -0,0 +1,641 @@
 +// Feeds SDL key, mouse and focus events to the production input code and checks the pad the game reads.
 +#include <SDL3/SDL.h>
 +#include <algorithm>
@@ -1390,14 +1557,15 @@ index 0000000000000000000000000000000000000000..c04d922a9a47c850c6ef4e3b259463fb
 +	}
 +}
 +
-+uint64_t now_us   = 1000000;
-+bool     captured = false;
++uint64_t now_us         = 1000000;
++bool     captured       = false;
++bool     capture_works  = true; // the system can capture and release the cursor
 +} // namespace
 +
 +namespace Fake {
 +bool SetWindowRelativeMouseMode(SDL_Window*, bool enabled) {
-+	captured = enabled;
-+	return true;
++	captured = capture_works ? enabled : captured;
++	return capture_works;
 +}
 +Uint64 GetTicks() {
 +	return now_us / 1000;
@@ -1408,6 +1576,7 @@ index 0000000000000000000000000000000000000000..c04d922a9a47c850c6ef4e3b259463fb
 +#define SDL_GetTicks                   Fake::GetTicks
 +#include "libs/controller.cpp"
 +#include "graphics/presentation/window/hostInput.cpp"
++#include "hybrid/padTouchSlots.h"
 +#undef SDL_SetWindowRelativeMouseMode
 +#undef SDL_GetTicks
 +
@@ -1509,35 +1678,47 @@ index 0000000000000000000000000000000000000000..c04d922a9a47c850c6ef4e3b259463fb
 +	}
 +};
 +
-+// The orientation libScePad derives for the game (AnyPS5, PadState.cpp, fuse): it reads the latest
-+// sensors once per frame, integrates the angular velocity and pulls the result towards gravity.
++// The orientation libScePad derives for the game (AnyPS5, PadState.cpp, fuse). It keeps what the relay published
++// last. The game reads that 60 times per second, and every read integrates the angular velocity over one frame and
++// pulls the result towards gravity.
 +struct Game {
++	static constexpr uint64_t FRAME_US = 16667;
++
 +	Quat     orientation {0.0f, 0.0f, 0.0f, 1.0f};
-+	uint64_t frame_us = now_us;
++	Vec3     bias {};
++	PadData  published = Read();
++	uint64_t relay_us  = now_us + RELAY_US;
++	uint64_t frame_us  = now_us + FRAME_US;
 +
 +	void Run(uint64_t duration_us) {
-+		constexpr uint64_t frame = 16667;
 +		for (const auto end = now_us + duration_us; now_us < end;) {
-+			now_us += RELAY_US;
-+			const auto data = Read();
-+			if (now_us < frame_us + frame) {
-+				continue;
++			now_us = std::min({relay_us, frame_us, end});
++			if (now_us == relay_us) {
++				published = Read();
++				relay_us += RELAY_US;
 +			}
-+			const float dt    = static_cast<float>(now_us - frame_us) * 0.000001f;
-+			frame_us          = now_us;
-+			Vec3        rate  = {data.angular_velocity_x, data.angular_velocity_y, data.angular_velocity_z};
-+			const Vec3  accel = {data.acceleration_x, data.acceleration_y, data.acceleration_z};
-+			const Vec3  up    = QuatRotate(QuatConjugate(orientation), {0.0f, 1.0f, 0.0f});
-+			const float g     = Length(accel);
-+			for (int i = 0; i < 3; i++) {
-+				const int j = (i + 1) % 3, k = (i + 2) % 3;
-+				rate[i] += 1.5f * (accel[j] * up[k] - accel[k] * up[j]) / g;
++			if (now_us == frame_us) {
++				Fuse(static_cast<float>(FRAME_US) * 0.000001f);
++				frame_us += FRAME_US;
 +			}
-+			const float speed = Length(rate);
-+			if (speed > 0.0f) {
-+				const float s = std::sin(speed * dt * 0.5f) / speed;
-+				orientation   = QuatMultiply(orientation, {rate[0] * s, rate[1] * s, rate[2] * s, std::cos(speed * dt * 0.5f)});
-+			}
++		}
++	}
++	void Fuse(float dt) {
++		Vec3        rate {published.angular_velocity_x, published.angular_velocity_y, published.angular_velocity_z};
++		const Vec3  accel {published.acceleration_x, published.acceleration_y, published.acceleration_z};
++		const Vec3  up = QuatRotate(QuatConjugate(orientation), {0.0f, 1.0f, 0.0f});
++		const float g  = Length(accel);
++		for (int i = 0; i < 3 && g > 0.1f; i++) {
++			const int   j     = (i + 1) % 3, k = (i + 2) % 3;
++			const float error = (accel[j] * up[k] - accel[k] * up[j]) / g;
++			bias[i] += 0.02f * error * dt;
++			rate[i] += 1.5f * error + bias[i];
++		}
++		const float half   = 0.5f * dt;
++		orientation        = QuatMultiply(orientation, {rate[0] * half, rate[1] * half, rate[2] * half, 1.0f});
++		const float length = std::hypot(std::hypot(orientation[0], orientation[1]), std::hypot(orientation[2], orientation[3]));
++		for (float& value: orientation) {
++			value /= length;
 +		}
 +	}
 +	// Where the front edge of the pad points: x right, y up, z towards the player.
@@ -1577,7 +1758,8 @@ index 0000000000000000000000000000000000000000..c04d922a9a47c850c6ef4e3b259463fb
 +	LoseFocus();
 +
 +	Key(SDL_SCANCODE_RETURN, true, SDL_KMOD_LALT);
-+	Check(Read().buttons == 0, "the full-screen shortcut pressed a button");
++	Key(SDL_SCANCODE_TAB, true, SDL_KMOD_LALT);
++	Check(Read().buttons == 0, "Alt+Enter or Alt+Tab pressed a button");
 +}
 +
 +void TestTwoKeysOnOneControl() {
@@ -1593,6 +1775,13 @@ index 0000000000000000000000000000000000000000..c04d922a9a47c850c6ef4e3b259463fb
 +	Key(SDL_SCANCODE_SPACE, false);
 +	Check(Read().buttons == PAD_BUTTON_CROSS, "a tap between two reads was lost");
 +	Check(ReadAfter(30000).buttons == 0, "a tap did not end");
++
++	Key(SDL_SCANCODE_SPACE, true);
++	Key(SDL_SCANCODE_SPACE, false);
++	now_us += 200000; // The relay hangs.
++	Check(Read().buttons == PAD_BUTTON_CROSS && ReadAfter(12000).buttons == PAD_BUTTON_CROSS,
++	      "a tap during a pause of the relay was lost or too short for a frame");
++	Check(ReadAfter(20000).buttons == 0, "a tap during a pause of the relay did not end");
 +}
 +
 +void TestCapture() {
@@ -1629,6 +1818,30 @@ index 0000000000000000000000000000000000000000..c04d922a9a47c850c6ef4e3b259463fb
 +	Check(captured && Read().left_stick_y == 0, "a bound key did not capture the mouse");
 +}
 +
++void TestFailedCapture() {
++	Input input;
++	capture_works = false;
++	MouseButton(SDL_BUTTON_LEFT, true);
++	Check(!captured && Read().buttons == PAD_BUTTON_SQUARE, "without capture a click did nothing");
++	MouseButton(SDL_BUTTON_LEFT, false);
++	MouseMove(20.0f, 0.0f);
++	Check(ReadAfter(16000).right_stick_x > 128, "without capture the mouse did not turn the camera");
++	LoseFocus();
++	MouseMove(20.0f, 0.0f);
++	Check(ReadAfter(16000).right_stick_x == 128, "the mouse turned the camera of a window in the background");
++
++	capture_works = true;
++	MouseButton(SDL_BUTTON_LEFT, true);
++	Check(captured, "a later click did not capture the mouse");
++	capture_works = false;
++	Key(SDL_SCANCODE_F7, true);
++	MouseMove(20.0f, 0.0f);
++	Check(captured && ReadAfter(16000).right_stick_x == 128, "the mouse kept playing after F7");
++	capture_works = true;
++	Key(SDL_SCANCODE_F7, true);
++	Check(!captured, "F7 did not try again to release the cursor");
++}
++
 +void TestSystemDialog() {
 +	CapturedInput input;
 +	Key(SDL_SCANCODE_W, true);
@@ -1642,7 +1855,8 @@ index 0000000000000000000000000000000000000000..c04d922a9a47c850c6ef4e3b259463fb
 +}
 +
 +void TestWithGamepad() {
-+	Input input;
++	Input   input;
++	PadData data {};
 +	Connect(1);
 +	HostInputPadButton(1, SDL_GAMEPAD_BUTTON_SOUTH, true);
 +	Key(SDL_SCANCODE_SPACE, true);
@@ -1662,9 +1876,22 @@ index 0000000000000000000000000000000000000000..c04d922a9a47c850c6ef4e3b259463fb
 +	ResetInputState();
 +	Check(Read().right_stick_x == 128 && Read().left_stick_y == 0, "resetting the gamepad released a key");
 +
++	// SDL does not repeat what a gamepad still holds when the window gets the focus back.
++	HostInputPadButton(1, SDL_GAMEPAD_BUTTON_EAST, true);
 +	SetAxis(1, Axis::RightX, 255);
++	const float turn[3] {0.0f, 0.5f, 0.0f};
++	SetSensor(1, Sensor::Gyro, turn, now_us);
++	LoseFocus();
++	data = ReadAfter(30000);
++	Check(data.buttons == PAD_BUTTON_CIRCLE && data.right_stick_x == 255 && data.left_stick_y == 128,
++	      "focus loss released the gamepad or kept a key");
++	Check(data.angular_velocity_y == 0.0f, "the gamepad kept turning without the focus");
++	HostInputPadButton(1, SDL_GAMEPAD_BUTTON_EAST, false);
++
++	Key(SDL_SCANCODE_SPACE, true);
++	Key(SDL_SCANCODE_W, true);
 +	Disconnect(1);
-+	auto data = Read();
++	data = Read();
 +	Check(data.connected && data.right_stick_x == 128 && data.left_stick_y == 0 && data.buttons == PAD_BUTTON_CROSS,
 +	      "unplugging the gamepad lost the keyboard or kept the stick");
 +	Connect(2);
@@ -1676,7 +1903,7 @@ index 0000000000000000000000000000000000000000..c04d922a9a47c850c6ef4e3b259463fb
 +void TestKeymap() {
 +	std::istringstream text("\xEF\xBB\xBF# comment\r\nCross = J \r\nCross=Mouse:X1\r\nNoSuchControl=K\nSquare=NoSuchKey\n"
 +	                        "Square=F7\nCircle\n\nCircle=Right Ctrl\nL1==\nTriangle=J\nMouseSensitivity=2.5\n"
-+	                        "MouseSensitivity=1,5\nMouseInvertY=1\nMouseInvertY=yes\n");
++	                        "MouseSensitivity=1,5\nMouseSensitivity=inf\nMouseInvertY=1\nMouseInvertY=yes\n");
 +	const auto keymap = ParseKeymap(text);
 +	const auto at     = [&](std::size_t input) { return keymap.controls[input]; };
 +	Check(at(SDL_SCANCODE_J) == HostControl::Triangle, "a key drives more than its last control");
@@ -1686,7 +1913,7 @@ index 0000000000000000000000000000000000000000..c04d922a9a47c850c6ef4e3b259463fb
 +	Check(at(SDL_SCANCODE_F7) == HostControl::None && at(SDL_SCANCODE_K) == HostControl::None &&
 +	          at(SDL_SCANCODE_W) == HostControl::None && at(SDL_SCANCODE_LCTRL) == HostControl::None,
 +	      "a reserved, unknown or default key was bound");
-+	Check(keymap.mouse_sensitivity == 2.5f, "a bad sensitivity replaced a good one");
++	Check(keymap.mouse_sensitivity == 2.5f && keymap.mouse_invert_y, "a bad setting replaced a good one");
 +
 +	const auto path = std::filesystem::temp_directory_path() / std::filesystem::path(u8"astro-Tastatur-ключи.txt");
 +	std::ofstream(path) << "Cross=J\n";
@@ -1800,6 +2027,32 @@ index 0000000000000000000000000000000000000000..c04d922a9a47c850c6ef4e3b259463fb
 +	Check(ReadAfter(16000).right_stick_x > 128, "the mouse did not turn the camera again");
 +}
 +
++void TestTiltDuringMovement() {
++	CapturedInput input;
++	MouseButton(SDL_BUTTON_RIGHT, true);
++	for (int i = 0; i < 10; i++) {
++		MouseMove(120.0f, -60.0f);
++		(void)ReadAfter(RELAY_US);
++	}
++	MouseMove(120.0f, 0.0f);
++	const auto lean = [](const PadData& data) { return std::hypot(data.acceleration_x, data.acceleration_z); };
++	float      last = lean(Read());
++	Check(last > 0.2f, "the test did not tilt the pad");
++	MouseButton(SDL_BUTTON_RIGHT, false);
++	for (int i = 0; i < 200; i++) {
++		const auto data = ReadAfter(RELAY_US);
++		Check(lean(data) <= last + 0.0001f, "the pad tilted further after Tilt was released");
++		Check(data.right_stick_x == 128, "movement made with Tilt turned the camera");
++		last = lean(data);
++	}
++	Check(last < 0.001f, "the pad did not return to level");
++
++	MouseMove(20.0f, 0.0f);
++	MouseButton(SDL_BUTTON_RIGHT, true);
++	const auto data = ReadAfter(16000);
++	Check(data.right_stick_x > 128 && data.acceleration_y == 1.0f, "movement made before Tilt tilted the pad");
++}
++
 +void TestShake() {
 +	Input input;
 +	Key(SDL_SCANCODE_R, true);
@@ -1885,7 +2138,24 @@ index 0000000000000000000000000000000000000000..c04d922a9a47c850c6ef4e3b259463fb
 +	const auto id = ReadAfter(100000).touch_data.touch[0].id;
 +	Key(SDL_SCANCODE_L, true);
 +	Check(ReadAfter(8000).touch_data.touch_num == 0, "a second swipe did not lift the first");
-+	Check(ReadAfter(24000).touch_data.touch[0].id != id, "a second swipe continued the first");
++	data = ReadAfter(24000);
++	Check(data.touch_data.touch[0].id != id, "a second swipe continued the first");
++
++	// The bridge keeps each contact in its slot, because libScePad knows them by the slot alone.
++	PadTouchSlots   slots;
++	KytyGpuPadTouch out[2] {};
++	slots.Place(data.touch_data, out);
++	const auto swipe = out[0].id;
++	Connect(1);
++	SetTouchPad(1, 0, true, 0.1f, 0.1f);
++	slots.Place(Read().touch_data, out);
++	Check(out[0].id == swipe && out[1].active == 1 && out[1].x == 192, "a finger took the slot of a swipe");
++	SetTouchPad(1, 0, false, 0.1f, 0.1f);
++	SetTouchPad(1, 0, true, 0.9f, 0.1f);
++	slots.Place(Read().touch_data, out);
++	Check(out[0].id == swipe && out[1].active == 0, "a new contact continued the one before it");
++	slots.Place(Read().touch_data, out);
++	Check(out[1].active == 1 && out[1].x == 1728, "a new contact got no slot");
 +}
 +} // namespace
 +
@@ -1895,11 +2165,13 @@ index 0000000000000000000000000000000000000000..c04d922a9a47c850c6ef4e3b259463fb
 +	TestDefaultLayout();
 +	TestTwoKeysOnOneControl();
 +	TestCapture();
++	TestFailedCapture();
 +	TestSystemDialog();
 +	TestWithGamepad();
 +	TestKeymap();
 +	TestMouseCamera();
 +	TestTilt();
++	TestTiltDuringMovement();
 +	TestShake();
 +	TestGamepadMotion();
 +	TestTouchpad();
