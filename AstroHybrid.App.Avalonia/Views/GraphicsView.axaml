@@ -3,35 +3,52 @@
              x:Class="AstroHybrid.App.Avalonia.Views.GraphicsView">
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <StackPanel Margin="0,0,0,20">
-
-      <!-- Display -->
       <Border Classes="card">
         <StackPanel>
-          <TextBlock Text="Display" Classes="section" Margin="0,0,0,10" />
+          <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,12">
+            <TextBlock Text="Graphics" Classes="display section" VerticalAlignment="Center" />
+            <Button Grid.Column="1" x:Name="RestoreButton" Content="Restore Defaults" Theme="{StaticResource SecondaryButton}"
+                    ToolTip.Tip="Graphics settings only. Controller, language, audio and game folder settings stay." />
+          </Grid>
 
-          <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="10">
-            <TextBlock Grid.Row="0" Grid.Column="0" Text="Display resolution" Classes="body"
-                       VerticalAlignment="Center" />
-            <ComboBox Grid.Row="0" Grid.Column="1" x:Name="ResolutionBox" Width="300"
-                      HorizontalAlignment="Left" SelectionChanged="OnCommitted" />
+          <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto,Auto">
+            <TextBlock Text="Resolution" Classes="body" VerticalAlignment="Center" />
+            <ComboBox Grid.Column="1" x:Name="ResolutionBox" Width="400" HorizontalAlignment="Left" SelectionChanged="OnCommitted" />
 
-            <CheckBox Grid.Row="1" Grid.Column="1" x:Name="FullscreenBox"
-                      Content="Start in borderless fullscreen" IsCheckedChanged="OnCheckCommitted" />
+            <CheckBox Grid.Row="1" Grid.Column="1" x:Name="FullscreenBox" Content="Start in borderless fullscreen"
+                      Margin="0,12,0,12" IsCheckedChanged="OnCommitted" />
 
-            <TextBlock Grid.Row="2" Grid.Column="0" Text="Graphics card" Classes="body"
-                       VerticalAlignment="Center" />
-            <ComboBox Grid.Row="2" Grid.Column="1" x:Name="GpuBox" Width="400"
-                      HorizontalAlignment="Left" SelectionChanged="OnCommitted" />
-            <TextBlock Grid.Row="3" Grid.Column="1" x:Name="GpuNote" Classes="muted" />
+            <TextBlock Grid.Row="2" Text="Graphics card" Classes="body" VerticalAlignment="Center" />
+            <ComboBox Grid.Row="2" Grid.Column="1" x:Name="GpuBox" Width="400" HorizontalAlignment="Left" SelectionChanged="OnCommitted" />
+            <TextBlock Grid.Row="3" Grid.Column="1" x:Name="GpuNote" Classes="muted" Margin="0,6,0,0" TextWrapping="Wrap" />
           </Grid>
         </StackPanel>
       </Border>
 
-      <!-- Hardware Summary -->
       <Border Classes="card">
         <StackPanel>
-          <TextBlock Text="Hardware Summary" Classes="section" Margin="0,0,0,10" />
-          <TextBlock x:Name="HardwareText" Classes="body" Text="—" />
+          <TextBlock Text="Language" Classes="display section" />
+          <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto" Margin="0,10,0,0">
+            <TextBlock Text="Game language" Classes="body" VerticalAlignment="Center" />
+            <ComboBox Grid.Column="1" x:Name="LanguageBox" Width="400" HorizontalAlignment="Left" SelectionChanged="OnCommitted" />
+            <TextBlock Grid.Row="1" Grid.Column="1" Classes="muted" Margin="0,6,0,0" TextWrapping="Wrap"
+                       Text="The language the game shows its text in. Auto follows your Linux language when the game has it." />
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <!-- Linux only: PipeWire can put filter chains between the game and the speakers. -->
+      <Border Classes="card" Margin="0">
+        <StackPanel>
+          <TextBlock Text="Audio" Classes="display section" />
+          <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto" Margin="0,10,0,0">
+            <CheckBox Grid.Column="1" x:Name="DirectAudioBox" Content="Send game audio directly to the output device"
+                      Margin="0,0,0,12" IsCheckedChanged="OnCommitted"
+                      ToolTip.Tip="Skips desktop audio filters such as JamesDSP or virtual surround, which can add a lot of delay." />
+            <TextBlock Grid.Row="1" Text="Output device" Classes="body" VerticalAlignment="Center" />
+            <TextBox Grid.Row="1" Grid.Column="1" x:Name="AudioSinkBox" Width="400" HorizontalAlignment="Left" Watermark="Default output device"
+                     ToolTip.Tip="A PipeWire sink name such as alsa_output.pci-0000_00_1f.3.analog-stereo" LostFocus="OnAudioSinkLostFocus" />
+          </Grid>
         </StackPanel>
       </Border>
     </StackPanel>

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
@@ -91,6 +92,8 @@ public sealed class Backend
 
     private Process? _game;
     private bool _stopping;
+    private const int MaxGameOutputLines = 500;
+    private readonly Queue<string> _gameOutput = new();
     private string _statusMessage = "Loading…";
     private bool _isBusy;
     private readonly AppSettingsStore _store = new();
@@ -331,100 +334,6 @@ public sealed class Backend
                 match.Groups[1].Value == "0df2" ? "DualSense Edge" : "DualSense"))
             .ToList();
 
-    public string CpuName
-    {
-        get
-        {
-            try
-            {
-                foreach (var line in File.ReadLines("/proc/cpuinfo"))
-                {
-                    if (line.StartsWith("model name", StringComparison.Ordinal))
-                    {
-                        return line.Split(':', 2)[1].Trim();
-                    }
-                }
-            }
-            catch
-            {
-            }
-
-            return "Unknown CPU";
-        }
-    }
-
-    public string MemoryLabel
-    {
-        get
-        {
-            try
-            {
-                foreach (var line in File.ReadLines("/proc/meminfo"))
-                {
-                    if (line.StartsWith("MemTotal:", StringComparison.Ordinal))
-                    {
-                        var kb = double.Parse(line.Split(':')[1].Trim().Split(' ')[0]);
-                        return $"{kb / 1024 / 1024:0} GiB";
-                    }
-                }
-            }
-            catch
-            {
-            }
-
-            return "";
-        }
-    }
-
-    public string GpuName
-    {
-        get
-        {
-            try
-            {
-                var start = new ProcessStartInfo("lspci")
-                {
-                    RedirectStandardOutput = true,
-                    UseShellExecute = false,
-                };
-                start.ArgumentList.Add("-nn");
-                using var lspci = Process.Start(start);
-                if (lspci is null)
-                {
-                    return "";
-                }
-
-                var output = lspci.StandardOutput.ReadToEnd();
-                lspci.WaitForExit(1000);
-                var gpuLine = output.Split('\n')
-                    .FirstOrDefault(line => line.Contains("VGA", StringComparison.Ordinal) ||
-                                            line.Contains("3D controller", StringComparison.Ordinal));
-                if (gpuLine is null)
-                {
-                    return "";
-                }
-
-                var classEnd = gpuLine.IndexOf("]: ", StringComparison.Ordinal);
-                var rest = classEnd >= 0 ? gpuLine[(classEnd + 3)..] : gpuLine;
-                rest = Regex.Replace(rest, @"\s*\[[0-9a-fA-F]{4}:[0-9a-fA-F]{4}\].*$", "");
-                var brackets = Regex.Matches(rest, @"\[([^\]]+)\]");
-                return brackets.Count > 0 ? brackets[^1].Groups[1].Value.Trim() : rest.Trim();
-            }
-            catch
-            {
-                return "";
-            }
-        }
-    }
-
-    /// <summary>Game version from the dump's sce_sys/param.json, or empty.</summary>
-    public string GameVersion => GameInfo.Version;
-
-    /// <summary>Title id from the dump's sce_sys/param.json, or the tested id.</summary>
-    public string GameTitleId => GameInfo.TitleId.Length > 0 ? GameInfo.TitleId : "PPSA21567";
-
-    public bool GameInfoAvailable => GameInfo.Version.Length > 0 || GameInfo.TitleId.Length > 0;
-
     /// <summary>Short commit the launcher was built from.</summary>
     public static string BuildSha
     {
@@ -539,11 +448,11 @@ public sealed class Backend
                 var binary = Path.Combine(HybridDirectory, "AstroBot");
                 return File.Exists(binary)
                     ? File.GetLastWriteTime(binary).ToString("yyyy-MM-dd HH:mm")
-                    : "—";
+                    : "Never";
             }
             catch
             {
-                return "—";
+                return "Never";
             }
         }
     }
@@ -570,7 +479,7 @@ public sealed class Backend
                 UseShellExecute = false,
                 CreateNoWindow = true,
             };
-            start.ArgumentList.Add("-sh");
+            start.ArgumentList.Add("-sB1");
             start.ArgumentList.Add(HybridDirectory);
             using var du = Process.Start(start);
             if (du is null)
@@ -580,7 +489,7 @@ public sealed class Backend
 
             var output = await du.StandardOutput.ReadToEndAsync();
             await du.WaitForExitAsync();
-            _installSize = output.Split('\t')[0].Trim();
+            _installSize = FormatBytes(long.Parse(output.Split('\t')[0], CultureInfo.InvariantCulture));
             _installSizeAt = DateTime.UtcNow;
         }
         catch
@@ -589,6 +498,15 @@ public sealed class Backend
         }
 
         return _installSize;
+    }
+
+    public static string FormatBytes(long bytes)
+    {
+        string[] units = ["B", "KB", "MB", "GB", "TB"];
+        double size = bytes;
+        var unit = 0;
+        for (; size >= 1024 && unit < units.Length - 1; unit++) size /= 1024;
+        return $"{size:F1} {units[unit]}";
     }
 
     /// <summary>Pinned AnyPS5 and Kyty commits the runtime was built from.</summary>
@@ -601,7 +519,7 @@ public sealed class Backend
                 var path = Path.Combine(Root, "Tools", "linux", script);
                 if (!File.Exists(path))
                 {
-                    return "—";
+                    return "Unknown";
                 }
 
                 foreach (var line in File.ReadLines(path))
@@ -617,7 +535,7 @@ public sealed class Backend
             {
             }
 
-            return "—";
+            return "Unknown";
         }
 
         return (Read("prepare-anyps5.sh"), Read("prepare-kyty.sh"));
@@ -657,16 +575,6 @@ public sealed class Backend
             SetStatus($"Could not remove the runtime: {exception.Message}");
             return false;
         }
-    }
-
-    public string HardwareSummary()
-    {
-        var cpu = CpuName;
-        var memory = MemoryLabel;
-        var gpu = GpuName;
-        var session = Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") ?? "unknown session";
-        return $"{cpu}{(memory.Length > 0 ? $" · {memory} RAM" : "")}" +
-               $"{(gpu.Length > 0 ? $"\nGPU: {gpu}" : "")}\nDisplay: {session}";
     }
 
     private async Task<ProcessResult> RunAsync(IEnumerable<string> arguments,
@@ -723,11 +631,56 @@ public sealed class Backend
 
     private void Emit(string? line)
     {
-        if (line is not null)
+        if (line is null)
         {
-            GameOutput?.Invoke(line);
+            return;
+        }
+
+        lock (_gameOutput)
+        {
+            _gameOutput.Enqueue(line);
+            if (_gameOutput.Count > MaxGameOutputLines) _gameOutput.Dequeue();
+        }
+        GameOutput?.Invoke(line);
+    }
+
+    /// <summary>The last lines the game printed, across starts.</summary>
+    public string GameOutputText
+    {
+        get
+        {
+            lock (_gameOutput) return string.Join('\n', _gameOutput);
         }
     }
+
+    public void ClearGameOutput()
+    {
+        lock (_gameOutput) _gameOutput.Clear();
+    }
+
+    /// <summary>Zips the logs, the settings and the last game output into the log folder and returns the zip's path.</summary>
+    public string ExportSupportLogs()
+    {
+        Directory.CreateDirectory(LogDirectory);
+        var zipPath = Path.Combine(LogDirectory, $"astrohybrid-support-{DateTime.Now:yyyyMMdd-HHmmss}.zip");
+        using var archive = ZipFile.Open(zipPath, ZipArchiveMode.Create);
+        foreach (var file in Directory.GetFiles(LogDirectory, "*.log").Append(_store.ConfigPath).Where(File.Exists))
+        {
+            archive.CreateEntryFromFile(file, Path.GetFileName(file));
+        }
+
+        using var writer = new StreamWriter(archive.CreateEntry("game-output.txt").Open());
+        writer.Write(GameOutputText);
+        return zipPath;
+    }
+
+    /// <summary>The key art pictures found in the dump, best first.</summary>
+    public IEnumerable<string> KeyArtFiles() =>
+        from root in new[] { GamePathOrDefault(), Path.Combine(HybridDirectory, "app0") }
+        from name in new[] { "pic0.png", "pic1.png", "pic2.png" }
+        let file = Path.Combine(root, "sce_sys", name)
+        where File.Exists(file)
+        select file;
 
     private static void Append(string? line, StringBuilder output, Action<string>? onLine)
     {

@@ -3,8 +3,14 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using AstroHybrid.App.Avalonia.Services;
 using AstroHybrid.App.Avalonia.Views;
@@ -13,20 +19,37 @@ namespace AstroHybrid.App.Avalonia;
 
 public partial class MainWindow : Window
 {
-    // Window geometry of the WPF shell at f59fb37. Above 100% scaling the
-    // work area is smaller than these values, so both the initial size and the
-    // minimum are clamped: the bottom bar must stay on screen.
-    private const double DesignWidth = 1100;
-    private const double DesignHeight = 720;
-    private const double DesignMinWidth = 900;
-    private const double DesignMinHeight = 600;
-    private const double WorkAreaMargin = 80;
+    // The upstream project's links.
+    private const string SupportUrl = "https://ko-fi.com/justhappyguy";
+    private const string ContributeUrl = "https://github.com/imnotsharingmyname/pcportastrobot";
+
+    private const double TitleBarHeight = 56;
+
+    private static readonly Animation PageFade = new()
+    {
+        Duration = TimeSpan.FromSeconds(0.22),
+        Children =
+        {
+            new KeyFrame { Cue = new Cue(0), Setters = { new Setter(OpacityProperty, 0d) } },
+            new KeyFrame { Cue = new Cue(1), Setters = { new Setter(OpacityProperty, 1d) } },
+        },
+    };
+
+    private static readonly Animation PageSlide = new()
+    {
+        Duration = TimeSpan.FromSeconds(0.24),
+        Easing = new CubicEaseOut(),
+        Children =
+        {
+            new KeyFrame { Cue = new Cue(0), Setters = { new Setter(TranslateTransform.YProperty, 12d) } },
+            new KeyFrame { Cue = new Cue(1), Setters = { new Setter(TranslateTransform.YProperty, 0d) } },
+        },
+    };
 
     private readonly Backend _backend;
     private readonly AppSettings _settings;
-    private readonly Dictionary<string, RadioButton> _nav;
-    private readonly Dictionary<string, UserControl> _pages = new();
-    private string _current = "Home";
+    private readonly Dictionary<string, (RadioButton Nav, Lazy<UserControl> Page)> _pages;
+    private PointerPressedEventArgs? _titleBarPress;
     private bool _firstRunChecked;
 
     public MainWindow()
@@ -42,158 +65,239 @@ public partial class MainWindow : Window
 
         _backend.SetGamePath(_settings.GamePath);
 
-        _nav = new Dictionary<string, RadioButton>
+        _pages = new()
         {
-            ["Home"] = NavHome,
-            ["Graphics"] = NavGraphics,
-            ["Controller"] = NavController,
-            ["Advanced"] = NavAdvanced,
-            ["Installation"] = NavInstallation,
+            ["Home"] = (NavHome, new(() => new HomeView(_backend, _settings, () => OpenLink(ContributeUrl), () => OpenLink(SupportUrl)))),
+            ["Graphics"] = (NavGraphics, new(() => new GraphicsView(_backend, _settings, RestoreGraphicsDefaults))),
+            ["Controller"] = (NavController, new(() => new ControllerView(_backend, _settings))),
+            ["Installation"] = (NavInstallation, new(() => new InstallationView(_backend, _settings))),
         };
+
+        var version = typeof(MainWindow).Assembly.GetName().Version!.ToString(3);
+        Title = $"AstroHybrid v{version}";
+        VersionText.Text = $"AstroHybrid v{version}";
+        ToolTip.SetTip(VersionText, $"Build {Backend.BuildSha}");
 
         _backend.StatusChanged += OnBackendStateChanged;
         _backend.GameRunningChanged += OnGameRunningChanged;
         Closing += OnClosing;
 
-        ApplyWorkAreaClamp();
+        this.FitToWorkArea();
         Select("Home");
         SetInitialStatus();
-        RefreshChrome();
+        _ = RefreshHeroImageAsync();
     }
-
-    /// <summary>
-    /// D2a: every window is sized against the work area, so 150% and 200%
-    /// scaling cannot push the bottom bar off screen. At 100% on a normal
-    /// display the design values are used unchanged.
-    /// </summary>
-    private void ApplyWorkAreaClamp()
-    {
-        var screen = Screens.Primary;
-        if (screen is null)
-        {
-            return;
-        }
-
-        var available = screen.WorkingArea.Size.ToSize(screen.Scaling);
-        var maxWidth = Math.Max(360, available.Width - WorkAreaMargin);
-        var maxHeight = Math.Max(320, available.Height - WorkAreaMargin);
-
-        Width = Math.Min(DesignWidth, maxWidth);
-        Height = Math.Min(DesignHeight, maxHeight);
-        MinWidth = Math.Min(DesignMinWidth, maxWidth);
-        MinHeight = Math.Min(DesignMinHeight, maxHeight);
-    }
-
-    private UserControl GetPage(string key) => key switch
-    {
-        // Pages are built on first visit; the constructor only builds Home.
-        "Graphics" => _pages.TryGetValue("Graphics", out var graphics) ? graphics : new GraphicsView(_backend, _settings),
-        "Controller" => _pages.TryGetValue("Controller", out var controller) ? controller : new ControllerView(_backend, _settings),
-        "Advanced" => _pages.TryGetValue("Advanced", out var advanced) ? advanced : new AdvancedView(_backend, _settings),
-        "Installation" => _pages.TryGetValue("Installation", out var installation) ? installation : new InstallationView(_backend, _settings),
-        _ => _pages.TryGetValue("Home", out var home)
-            ? home
-            : new HomeView(_backend, _settings, Select),
-    };
 
     private void Select(string key)
     {
-        if (!_nav.TryGetValue(key, out var nav))
-        {
-            return;
-        }
-
-        if (!_pages.TryGetValue(key, out var page))
-        {
-            page = GetPage(key);
-            _pages[key] = page;
-        }
-
-        _current = key;
-        PageHost.Content = page;
+        var (nav, lazyPage) = _pages[key];
+        var page = lazyPage.Value;
         nav.IsChecked = true;
 
-        if (page is IPageRefresh refresh)
+        if (!ReferenceEquals(PageHost.Content, page))
         {
-            refresh.RefreshPage();
+            PageHost.Content = page;
+            _ = PageFade.RunAsync(PageHost);
+            _ = PageSlide.RunAsync(PageHost);
         }
 
+        (page as IPageRefresh)?.RefreshPage();
+        PageVeil.Opacity = key == "Home" ? 0 : 0.86;
         BestSettingsButton.IsVisible = key == "Graphics";
         RefreshChrome();
     }
 
-    private void SetInitialStatus()
-    {
-        if (_backend.HybridReady && Directory.Exists(_settings.GamePath))
-        {
-            _backend.SetStatus("Ready");
-        }
-        else if (!Directory.Exists(_settings.GamePath))
-        {
-            _backend.SetStatus("Game dump not found");
-        }
-        else
-        {
-            _backend.SetStatus("Setup required");
-        }
-    }
+    private void SetInitialStatus() => _backend.SetStatus(
+        !_backend.HybridReady ? "Setup required"
+        : Directory.Exists(_settings.GamePath) ? "Ready"
+        : "Game dump not found");
 
     private void OnBackendStateChanged() => Dispatcher.UIThread.Post(RefreshChrome);
 
-    private void OnGameRunningChanged(bool running) => Dispatcher.UIThread.Post(RefreshChrome);
+    private void OnGameRunningChanged(bool running) => Dispatcher.UIThread.Post(() =>
+    {
+        RefreshChrome();
+        _ = RefreshHeroImageAsync();
+    });
 
     private void RefreshChrome()
     {
         StatusText.Text = _backend.StatusMessage;
         StatusProgress.IsVisible = _backend.IsBusy;
 
-        var ready = _backend.HybridReady && Directory.Exists(_settings.GamePath);
-        PlayButton.IsEnabled = ready && !_backend.GameRunning && !_backend.IsBusy;
+        var installed = _backend.HybridReady;
+        BuildText.Text = installed ? "NATIVE LINUX BUILD" : "SETUP REQUIRED";
+        BuildText.Foreground = Brush(installed ? "TextSecondaryBrush" : "WarningBrush");
+        BuildDot.Fill = Brush(installed ? "SuccessBrush" : "WarningBrush");
+
+        InstallButton.IsVisible = !installed;
         StopButton.IsVisible = _backend.GameRunning;
+        PlayButton.IsEnabled = installed && Directory.Exists(_settings.GamePath) && !_backend.GameRunning && !_backend.IsBusy;
+    }
+
+    private IBrush? Brush(string key) => this.FindResource(key) as IBrush;
+
+    /// <summary>Key art from the player's own dump, freed while the game runs.</summary>
+    private async Task RefreshHeroImageAsync()
+    {
+        if (_backend.GameRunning)
+        {
+            var old = HeroImage.Source as Bitmap;
+            HeroImage.Source = null;
+            old?.Dispose();
+            return;
+        }
+
+        if (HeroImage.Source is not null)
+        {
+            return;
+        }
+
+        var image = await Task.Run(() =>
+        {
+            foreach (var file in _backend.KeyArtFiles())
+            {
+                try
+                {
+                    // Decode at window size: a 4K image then costs about 6 MB instead of 33 MB.
+                    using var stream = File.OpenRead(file);
+                    return Bitmap.DecodeToWidth(stream, 1600);
+                }
+                catch
+                {
+                    // An unreadable picture only means the next one is tried.
+                }
+            }
+
+            return null;
+        });
+
+        if (_backend.GameRunning || HeroImage.Source is not null)
+        {
+            image?.Dispose();
+        }
+        else
+        {
+            HeroImage.Source = image;
+        }
     }
 
     private void ShowHome(object? sender, RoutedEventArgs e) => Select("Home");
     private void ShowGraphics(object? sender, RoutedEventArgs e) => Select("Graphics");
     private void ShowController(object? sender, RoutedEventArgs e) => Select("Controller");
-    private void ShowAdvanced(object? sender, RoutedEventArgs e) => Select("Advanced");
     private void ShowInstallation(object? sender, RoutedEventArgs e) => Select("Installation");
 
-    private void PlayGame(object? sender, RoutedEventArgs e)
+    private void OpenSupport(object? sender, RoutedEventArgs e) => OpenLink(SupportUrl);
+
+    private async void OpenLink(string url)
     {
-        _backend.StartGame(_settings);
-        RefreshChrome();
+        if (!await Launcher.LaunchUriAsync(new Uri(url)))
+        {
+            _backend.SetStatus($"Could not open {url}");
+        }
     }
 
-    private void StopGame(object? sender, RoutedEventArgs e)
+    private void PlayGame(object? sender, RoutedEventArgs e) => _backend.StartGame(_settings);
+
+    private void StopGame(object? sender, RoutedEventArgs e) => _backend.StopGame();
+
+    private async void Install(object? sender, RoutedEventArgs e)
     {
-        _backend.StopGame();
-        RefreshChrome();
+        Select("Installation");
+        await ((InstallationView)_pages["Installation"].Page.Value).RunSetupAsync();
+        _ = RefreshHeroImageAsync();
     }
 
-    private void ApplyBestSettings(object? sender, RoutedEventArgs e)
+    private void ApplyBestSettings(object? sender, RoutedEventArgs e) => ApplyBestSettings("Applied best settings for this PC");
+
+    private void RestoreGraphicsDefaults()
     {
-        var screen = Screens.Primary;
-        if (screen is null)
+        _settings.GpuIndex = -1;
+        ApplyBestSettings("Graphics settings restored to the defaults for this PC");
+    }
+
+    private void ApplyBestSettings(string status)
+    {
+        if (this.MainScreen() is not { } screen)
         {
             _backend.SetStatus("No display detected");
             return;
         }
 
         var workArea = screen.WorkingArea.Size;
-        var (width, height) = GraphicsView.PickResolution(workArea);
-
-        _settings.Width = width;
-        _settings.Height = height;
-        _settings.Fullscreen = width >= workArea.Width && height >= workArea.Height;
+        var best = DisplaySizes.BestFit(workArea.Width, workArea.Height);
+        _settings.Width = best.Width;
+        _settings.Height = best.Height;
+        _settings.Fullscreen = best.Width >= workArea.Width && best.Height >= workArea.Height;
         _backend.SaveSettings(_settings);
 
-        if (_pages.TryGetValue("Graphics", out var page) && page is GraphicsView graphics)
+        ((GraphicsView)_pages["Graphics"].Page.Value).RefreshPage();
+        _backend.SetStatus(status);
+    }
+
+    // Buttons handle their own presses, so only the empty parts of the title bar reach this.
+    private void OnTitleBarPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || e.GetPosition(this).Y > TitleBarHeight)
         {
-            graphics.RefreshPage();
+            return;
         }
 
-        _backend.SetStatus("Applied best settings for this PC");
-        RefreshChrome();
+        if (e.ClickCount == 2)
+        {
+            _titleBarPress = null;
+            ToggleMaximized(null, e);
+        }
+        else
+        {
+            _titleBarPress = e;
+        }
+    }
+
+    // The window manager takes over the pointer once a move starts, so a move on the first press would hide a double click.
+    private void OnTitleBarMoved(object? sender, PointerEventArgs e)
+    {
+        if (_titleBarPress is not { } press)
+        {
+            return;
+        }
+
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            _titleBarPress = null;
+            return;
+        }
+
+        var distance = e.GetPosition(this) - press.GetPosition(this);
+        if (Math.Abs(distance.X) > 3 || Math.Abs(distance.Y) > 3)
+        {
+            _titleBarPress = null;
+            BeginMoveDrag(press);
+        }
+    }
+
+    private void OnResizeBorderPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.Source is Border { Tag: string edge } && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            BeginResizeDrag(Enum.Parse<WindowEdge>(edge), e);
+        }
+    }
+
+    private void MinimizeWindow(object? sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void ToggleMaximized(object? sender, RoutedEventArgs e) =>
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
+    private void CloseWindow(object? sender, RoutedEventArgs e) => Close();
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == WindowStateProperty)
+        {
+            ResizeBorder.IsVisible = WindowState == WindowState.Normal;
+        }
     }
 
     protected override void OnOpened(EventArgs e)
@@ -212,9 +316,8 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Mirrors App.xaml.cs: when no hybrid runtime exists, the setup surface is
-    /// shown before the shell, so Play is never visible-disabled with no route.
-    /// Cancelling with a dump present opens the shell; without one the app exits.
+    /// Without a runtime, setup is shown before the launcher, as in App.xaml.cs.
+    /// Cancelling with a dump present opens the launcher; without one the app exits.
     /// </summary>
     private async Task RunFirstRunSetupAsync()
     {
@@ -230,6 +333,7 @@ public partial class MainWindow : Window
             Show();
             Select("Home");
             SetInitialStatus();
+            _ = RefreshHeroImageAsync();
         }
         else
         {
@@ -237,12 +341,10 @@ public partial class MainWindow : Window
         }
     }
 
+    // Closing the launcher leaves a running game alone, so a session in progress is not lost.
     private void OnClosing(object? sender, WindowClosingEventArgs e)
     {
         _backend.StatusChanged -= OnBackendStateChanged;
         _backend.GameRunningChanged -= OnGameRunningChanged;
-
-        // Closing the launcher leaves a running game alone: the child is not
-        // killed, so a session in progress is not lost.
     }
 }

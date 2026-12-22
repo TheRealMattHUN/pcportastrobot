@@ -3,135 +3,148 @@
         xmlns:automation="using:Avalonia.Automation"
         x:Class="AstroHybrid.App.Avalonia.MainWindow"
         Title="AstroHybrid"
-        Width="1100" Height="720"
-        MinWidth="900" MinHeight="600"
+        Width="1240" Height="760"
+        MinWidth="900" MinHeight="560"
         WindowStartupLocation="CenterScreen"
-        Icon="/Assets/astrohybrid.png"
-        Background="{DynamicResource BackgroundBrush}"
-        FontFamily="{DynamicResource AppFont}"
-        FontSize="14">
-  <Grid ColumnDefinitions="240,*">
+        SystemDecorations="None"
+        Icon="/Assets/astrohybrid.png">
+  <Panel>
+    <Border BorderBrush="#FF161A22" BorderThickness="1" Background="{StaticResource BackgroundBrush}"
+            PointerPressed="OnTitleBarPressed" PointerMoved="OnTitleBarMoved">
+      <Grid ColumnDefinitions="84,*" ClipToBounds="True">
 
-    <!-- Sidebar -->
-    <Border Grid.Column="0" Background="{DynamicResource SurfaceBrush}"
-            BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
-      <Grid RowDefinitions="Auto,*,Auto">
+        <!-- Key art from the player's dump fills the content area; the shades keep text readable. -->
+        <Panel Grid.Column="1" IsHitTestVisible="False" ClipToBounds="True">
+          <Image x:Name="HeroImage" Stretch="UniformToFill" HorizontalAlignment="Right" VerticalAlignment="Center"
+                 RenderOptions.BitmapInterpolationMode="HighQuality" />
+          <Border Background="{StaticResource HeroShadeBrush}" />
+          <Border Background="{StaticResource HeroFloorBrush}" />
+          <Ellipse Width="900" Height="900" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-420,-300,0" Opacity="0.35">
+            <Ellipse.Fill>
+              <RadialGradientBrush>
+                <GradientStop Color="#661F6FFF" Offset="0" />
+                <GradientStop Color="#001F6FFF" Offset="1" />
+              </RadialGradientBrush>
+            </Ellipse.Fill>
+          </Ellipse>
+          <Border x:Name="PageVeil" Background="{StaticResource BackgroundBrush}" />
+        </Panel>
 
-        <!-- Logo -->
-        <Border Grid.Row="0" Padding="20,20,20,10"
-                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
-          <StackPanel Orientation="Horizontal" Spacing="12">
-            <Border Width="40" Height="40" CornerRadius="8"
-                    Background="{DynamicResource PrimaryBrush}">
-              <Path Data="{StaticResource IconStar}" Width="22" Height="22"
-                    Stretch="Uniform" Fill="White"
-                    HorizontalAlignment="Center" VerticalAlignment="Center" />
-            </Border>
-            <StackPanel VerticalAlignment="Center" Spacing="1">
-              <TextBlock Text="AstroHybrid" FontSize="18" FontWeight="Bold" />
-              <TextBlock Text="Astro Bot PC Port" FontSize="11"
-                         Foreground="{DynamicResource TextMutedBrush}" />
+        <!-- Icon rail -->
+        <Border Background="{StaticResource SidebarSpaceBrush}" BorderBrush="#FF12151C" BorderThickness="0,0,1,0">
+          <Grid RowDefinitions="Auto,*,Auto">
+            <Image Source="/Assets/astrohybrid.png" Width="48" Height="48" Margin="0,16,0,24" HorizontalAlignment="Center"
+                   RenderOptions.BitmapInterpolationMode="HighQuality" ToolTip.Tip="AstroHybrid" />
+
+            <StackPanel Grid.Row="1" HorizontalAlignment="Center" Spacing="10">
+              <RadioButton x:Name="NavHome" Theme="{StaticResource NavButton}" GroupName="Nav" Click="ShowHome"
+                           ToolTip.Tip="Home" automation:AutomationProperties.Name="Home">
+                <Path Classes="icon" Data="{StaticResource IconHome}" />
+              </RadioButton>
+              <RadioButton x:Name="NavGraphics" Theme="{StaticResource NavButton}" GroupName="Nav" Click="ShowGraphics"
+                           ToolTip.Tip="Graphics and language" automation:AutomationProperties.Name="Graphics and language">
+                <Path Classes="icon" Data="{StaticResource IconGraphics}" />
+              </RadioButton>
+              <RadioButton x:Name="NavController" Theme="{StaticResource NavButton}" GroupName="Nav" Click="ShowController"
+                           ToolTip.Tip="Controller" automation:AutomationProperties.Name="Controller">
+                <Path Classes="icon" Width="20.3" Data="{StaticResource IconController}" />
+              </RadioButton>
+              <RadioButton x:Name="NavInstallation" Theme="{StaticResource NavButton}" GroupName="Nav" Click="ShowInstallation"
+                           ToolTip.Tip="Installation" automation:AutomationProperties.Name="Installation">
+                <Path Classes="icon" Width="17.2" Data="{StaticResource IconInstallation}" />
+              </RadioButton>
             </StackPanel>
-          </StackPanel>
+
+            <StackPanel Grid.Row="2" HorizontalAlignment="Center" Margin="0,0,0,16">
+              <Button Theme="{StaticResource SupportButton}" Click="OpenSupport" automation:AutomationProperties.Name="Fund me"
+                      ToolTip.Tip="Fund me: buy me a coffee on Ko-fi (opens ko-fi.com/justhappyguy in your browser)" />
+              <TextBlock x:Name="VersionText" FontSize="10" LineHeight="14" Foreground="{StaticResource TextMutedBrush}"
+                         HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="76" Margin="0,12,0,0" />
+            </StackPanel>
+          </Grid>
         </Border>
 
-        <!-- Navigation -->
-        <StackPanel Grid.Row="1" Margin="10,20,10,0" Spacing="4">
+        <!-- Main area -->
+        <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto">
 
-          <RadioButton x:Name="NavHome" Theme="{StaticResource NavRadio}" GroupName="Nav"
-                       Click="ShowHome" automation:AutomationProperties.Name="Home">
-            <StackPanel Orientation="Horizontal">
-              <Path Data="{StaticResource IconHome}" Width="16" Height="16"
-                    Stretch="Uniform" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round"
-                    Stroke="{Binding $parent[RadioButton].Foreground}"
-                    Margin="0,0,12,0" VerticalAlignment="Center" />
-              <TextBlock Text="Home" VerticalAlignment="Center" />
+          <!-- Top bar -->
+          <Grid ColumnDefinitions="*,Auto" Margin="36,12,12,4" MinHeight="44">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <TextBlock Classes="display" FontSize="15.5" LetterSpacing="0.2" LineHeight="18" Margin="0,-3,0,1" VerticalAlignment="Center"><Run Text="ASTRO" /><Run Text="HYBRID" Foreground="{StaticResource AccentBrush}" /></TextBlock>
+              <Border Classes="chip" CornerRadius="10" Padding="10,4" Margin="14,0,0,0" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal">
+                  <Ellipse x:Name="BuildDot" Width="7" Height="7" VerticalAlignment="Center" Margin="0,0,7,0" />
+                  <TextBlock x:Name="BuildText" FontSize="10.5" LineHeight="14" LetterSpacing="0.1" FontWeight="SemiBold" VerticalAlignment="Center" />
+                </StackPanel>
+              </Border>
             </StackPanel>
-          </RadioButton>
 
-          <RadioButton x:Name="NavGraphics" Theme="{StaticResource NavRadio}" GroupName="Nav"
-                       Click="ShowGraphics" automation:AutomationProperties.Name="Graphics">
-            <StackPanel Orientation="Horizontal">
-              <Path Data="{StaticResource IconGraphics}" Width="16" Height="16"
-                    Stretch="Uniform" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round"
-                    Stroke="{Binding $parent[RadioButton].Foreground}"
-                    Margin="0,0,12,0" VerticalAlignment="Center" />
-              <TextBlock Text="Graphics" VerticalAlignment="Center" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+              <Button Theme="{StaticResource CaptionButton}" Click="MinimizeWindow" ToolTip.Tip="Minimize"
+                      automation:AutomationProperties.Name="Minimize">
+                <Path Data="{StaticResource IconMinimize}" StrokeThickness="1.3" Stroke="{Binding $parent[Button].Foreground}" />
+              </Button>
+              <Button Theme="{StaticResource CaptionButton}" Click="ToggleMaximized" ToolTip.Tip="Maximize / Restore"
+                      automation:AutomationProperties.Name="Maximize or restore">
+                <Path Data="{StaticResource IconMaximize}" StrokeThickness="1.2" Stroke="{Binding $parent[Button].Foreground}" />
+              </Button>
+              <Button Theme="{StaticResource CloseCaptionButton}" Click="CloseWindow" ToolTip.Tip="Close"
+                      automation:AutomationProperties.Name="Close">
+                <Path Data="{StaticResource IconClose}" StrokeThickness="1.3" Stroke="{Binding $parent[Button].Foreground}" />
+              </Button>
             </StackPanel>
-          </RadioButton>
+          </Grid>
 
-          <RadioButton x:Name="NavController" Theme="{StaticResource NavRadio}" GroupName="Nav"
-                       Click="ShowController" automation:AutomationProperties.Name="Controller">
-            <StackPanel Orientation="Horizontal">
-              <Path Data="{StaticResource IconController}" Width="16" Height="16"
-                    Stretch="Uniform" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round"
-                    Stroke="{Binding $parent[RadioButton].Foreground}"
-                    Margin="0,0,12,0" VerticalAlignment="Center" />
-              <TextBlock Text="Controller" VerticalAlignment="Center" />
+          <ContentControl x:Name="PageHost" Grid.Row="1" Margin="36,6,36,0" Focusable="False" />
+
+          <!-- Launch dock -->
+          <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="36,14,36,24">
+            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+              <DockPanel>
+                <Ellipse Width="7" Height="7" Fill="{StaticResource SuccessBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <TextBlock x:Name="StatusText" FontSize="13" LineHeight="17" FontWeight="SemiBold" Foreground="White"
+                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+              </DockPanel>
+              <ProgressBar x:Name="StatusProgress" IsIndeterminate="True" IsVisible="False" Height="3" Width="260"
+                           HorizontalAlignment="Left" Margin="15,6,0,0" />
+              <TextBlock FontSize="11.5" LineHeight="15" Margin="15,4,0,0" TextTrimming="CharacterEllipsis"><Run Text="Made by a random Moroccan guy · " Foreground="{StaticResource TextMutedBrush}" /><Run Text="Fes Hakma L3alam" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" /></TextBlock>
             </StackPanel>
-          </RadioButton>
 
-          <RadioButton x:Name="NavAdvanced" Theme="{StaticResource NavRadio}" GroupName="Nav"
-                       Click="ShowAdvanced" automation:AutomationProperties.Name="Advanced">
-            <StackPanel Orientation="Horizontal">
-              <Path Data="{StaticResource IconAdvanced}" Width="16" Height="16"
-                    Stretch="Uniform" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round"
-                    Stroke="{Binding $parent[RadioButton].Foreground}"
-                    Margin="0,0,12,0" VerticalAlignment="Center" />
-              <TextBlock Text="Advanced" VerticalAlignment="Center" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+              <Button x:Name="BestSettingsButton" Theme="{StaticResource SecondaryButton}" Content="Best settings for this PC"
+                      Height="44" Margin="0,0,10,0" IsVisible="False" Click="ApplyBestSettings" />
+              <Button x:Name="InstallButton" Theme="{StaticResource SecondaryButton}" Height="44" Margin="0,0,14,0"
+                      ToolTip.Tip="Install the game from your dump" Click="Install">
+                <StackPanel Orientation="Horizontal">
+                  <Path Classes="icon" Data="{StaticResource IconInstallation}" Stroke="{StaticResource AccentBrush}"
+                        Width="11.6" Margin="1,0,10,0" />
+                  <TextBlock Text="Install" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+              <Button x:Name="StopButton" Theme="{StaticResource SecondaryButton}" Content="Stop"
+                      Height="44" Margin="0,0,14,0" IsVisible="False" Click="StopGame" />
+              <Button x:Name="PlayButton" Theme="{StaticResource PlayButton}" Click="PlayGame">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                  <Path Data="{StaticResource IconPlay}" Fill="White" VerticalAlignment="Center" Margin="0,0,12,0" />
+                  <TextBlock Text="PLAY" LetterSpacing="0.3" Margin="0,-4,0,0" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
             </StackPanel>
-          </RadioButton>
-
-          <RadioButton x:Name="NavInstallation" Theme="{StaticResource NavRadio}" GroupName="Nav"
-                       Click="ShowInstallation" automation:AutomationProperties.Name="Installation">
-            <StackPanel Orientation="Horizontal">
-              <Path Data="{StaticResource IconInstallation}" Width="16" Height="16"
-                    Stretch="Uniform" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round"
-                    Stroke="{Binding $parent[RadioButton].Foreground}"
-                    Margin="0,0,12,0" VerticalAlignment="Center" />
-              <TextBlock Text="Installation" VerticalAlignment="Center" />
-            </StackPanel>
-          </RadioButton>
-        </StackPanel>
-
-        <!-- Status -->
-        <Border Grid.Row="2" Padding="20"
-                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
-          <StackPanel Spacing="4">
-            <TextBlock Text="STATUS" FontSize="12"
-                       Foreground="{DynamicResource TextMutedReadableBrush}" />
-            <TextBlock x:Name="StatusText" Classes="body" Text="Ready" />
-            <ProgressBar x:Name="StatusProgress" Height="4" IsIndeterminate="True"
-                         IsVisible="False" Margin="0,8,0,0" />
-          </StackPanel>
-        </Border>
+          </Grid>
+        </Grid>
       </Grid>
     </Border>
 
-    <!-- Content + bottom action bar -->
-    <Grid Grid.Column="1" RowDefinitions="*,Auto">
-      <ContentControl x:Name="PageHost" Grid.Row="0" Margin="30,30,30,0" />
-
-      <Border Grid.Row="1" Padding="30,20"
-              BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
-        <Grid ColumnDefinitions="*,Auto">
-          <StackPanel Grid.Column="0" Orientation="Horizontal">
-            <Button x:Name="BestSettingsButton" Theme="{StaticResource SecondaryButton}"
-                    Content="Best Settings for This PC" IsVisible="False"
-                    Click="ApplyBestSettings" />
-          </StackPanel>
-
-          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10"
-                      HorizontalAlignment="Right">
-            <Button x:Name="StopButton" Theme="{StaticResource SecondaryButton}"
-                    Content="Stop" MinWidth="100" MinHeight="48"
-                    IsVisible="False" Click="StopGame" />
-            <Button x:Name="PlayButton" Theme="{StaticResource PrimaryButton}"
-                    Content="Play" MinWidth="140" MinHeight="48"
-                    FontSize="16" FontWeight="SemiBold" Click="PlayGame" />
-          </StackPanel>
-        </Grid>
-      </Border>
-    </Grid>
-  </Grid>
+    <!-- A window without system decorations has no resize border of its own. -->
+    <Panel x:Name="ResizeBorder" PointerPressed="OnResizeBorderPressed">
+      <Border Tag="North" Height="6" VerticalAlignment="Top" Background="Transparent" Cursor="TopSide" />
+      <Border Tag="South" Height="6" VerticalAlignment="Bottom" Background="Transparent" Cursor="BottomSide" />
+      <Border Tag="West" Width="6" HorizontalAlignment="Left" Background="Transparent" Cursor="LeftSide" />
+      <Border Tag="East" Width="6" HorizontalAlignment="Right" Background="Transparent" Cursor="RightSide" />
+      <Border Tag="NorthWest" Width="12" Height="6" HorizontalAlignment="Left" VerticalAlignment="Top" Background="Transparent" Cursor="TopLeftCorner" />
+      <Border Tag="NorthEast" Width="12" Height="6" HorizontalAlignment="Right" VerticalAlignment="Top" Background="Transparent" Cursor="TopRightCorner" />
+      <Border Tag="SouthWest" Width="12" Height="6" HorizontalAlignment="Left" VerticalAlignment="Bottom" Background="Transparent" Cursor="BottomLeftCorner" />
+      <Border Tag="SouthEast" Width="12" Height="6" HorizontalAlignment="Right" VerticalAlignment="Bottom" Background="Transparent" Cursor="BottomRightCorner" />
+    </Panel>
+  </Panel>
 </Window>

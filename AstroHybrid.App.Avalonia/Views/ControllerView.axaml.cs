@@ -39,13 +39,11 @@ public partial class ControllerView : UserControl, IPageRefresh
         _settings.DsWirelessSpeaker = DsSpeakerBox.IsChecked == true;
         _settings.DsWirelessHaptics = DsHapticsBox.IsChecked == true;
         _backend.SaveSettings(_settings);
-        _backend.SetStatus("Settings saved");
     }
 
     private void RefreshControllers(object? sender, RoutedEventArgs? e)
     {
         var pads = _backend.DetectGamePads();
-        PadList.ItemsSource = pads;
-        EmptyText.IsVisible = pads.Count == 0;
+        PadList.ItemsSource = pads.Count > 0 ? pads : [new GamePadInfo("No DualSense detected", "")];
     }
 }

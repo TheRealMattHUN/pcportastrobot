@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -60,6 +61,7 @@ b.join()
         "Incorrect game exit state: " + backend.StatusMessage);
     Require(states.SequenceEqual(new[] { true, false }), "Invalid game state transition");
     Require(output.Contains("final stdout") && output.Contains("final stderr"), "Final process output was lost");
+    CheckSupportLogs(backend);
 
     var result = await backend.CheckAsync(root).WaitAsync(TimeSpan.FromSeconds(10));
     var lines = result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
@@ -145,6 +147,19 @@ static void CheckDualSenseDetection()
         new GamePadInfo("DualSense Wireless Controller", "DualSense"),
         new GamePadInfo("Sony Interactive Entertainment DualSense Edge Wireless Controller", "DualSense Edge"),
     }), "Incorrect DualSense detection: " + string.Join(", ", pads));
+}
+
+static void CheckSupportLogs(Backend backend)
+{
+    Directory.CreateDirectory(backend.LogDirectory);
+    File.WriteAllText(Path.Combine(backend.LogDirectory, "setup.log"), "log");
+    using var archive = ZipFile.OpenRead(backend.ExportSupportLogs());
+    Require(archive.GetEntry("setup.log") is not null, "The log is missing from the support zip");
+    using var reader = new StreamReader(archive.GetEntry("game-output.txt")!.Open());
+    var exported = reader.ReadToEnd();
+    Require(exported.Contains("final stdout") && exported.Contains("final stderr"), "The game output is missing from the support zip");
+    backend.ClearGameOutput();
+    Require(backend.GameOutputText == "", "Clear kept the game output");
 }
 
 static void CheckRemoveRuntime(Backend backend, string root)

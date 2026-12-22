@@ -121,7 +121,7 @@ settings, and the wireless speaker and haptics switches for a DualSense connecte
 `astrohybrid.py run` holds the defaults the game always needs. A variable that is already set in your environment, or
 passed with `--env NAME VALUE`, takes precedence.
 
-Removing the runtime on the Installation page keeps your saves in `Build/RunHybrid/_sd_mem`.
+"Uninstall AstroHybrid" on the Installation page keeps your saves in `Build/RunHybrid/_sd_mem`.
 
 ## Troubleshooting
 

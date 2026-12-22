@@ -1,10 +1,10 @@
 using System;
 using System.Diagnostics;
 using System.IO;
-using Avalonia;
+using System.Threading.Tasks;
 using Avalonia.Controls;
-using Avalonia.Media;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Threading;
 using AstroHybrid.App.Avalonia.Services;
 
@@ -14,7 +14,8 @@ public partial class InstallationView : UserControl, IPageRefresh
 {
     private readonly Backend _backend;
     private readonly AppSettings _settings;
-    private bool _confirmRemove;
+    private readonly DispatcherTimer _outputTimer;
+    private bool _confirmUninstall;
 
     public InstallationView(Backend backend, AppSettings settings)
     {
@@ -22,92 +23,109 @@ public partial class InstallationView : UserControl, IPageRefresh
         _backend = backend;
         _settings = settings;
 
-        Loaded += (_, _) => RefreshPage();
+        // The game can print many lines per frame, so the box follows at a fixed rate while it is visible.
+        _outputTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Background, (_, _) => ShowGameOutput());
+        Loaded += (_, _) =>
+        {
+            RefreshPage();
+            _outputTimer.Start();
+        };
+        Unloaded += (_, _) => _outputTimer.Stop();
     }
 
     public void RefreshPage()
     {
         var installed = _backend.HybridReady;
-        var dump = Directory.Exists(_settings.GamePath);
+        StatusValue.Text = installed ? "Ready" : "Not Installed";
+        StatusValue.Foreground = this.FindResource(installed ? "StatusReadyBrush" : "StatusMissingBrush") as IBrush;
 
-        EmptyStateCard.IsVisible = !installed;
-        StatusCard.IsVisible = installed || dump;
-        SizeCard.IsVisible = installed;
-        ToolsCard.IsVisible = installed;
+        InstallPathValue.Text = installed ? _backend.HybridDirectory : "Not installed";
+        DumpValue.Text = Directory.Exists(_settings.GamePath) ? _settings.GamePath
+            : string.IsNullOrWhiteSpace(_settings.GamePath) ? "Not configured"
+            : $"{_settings.GamePath} (not found)";
 
-        StatusValue.Text = installed ? "Installed" : dump ? "Not installed" : "Game dump not found";
-        StatusValue.Foreground = this.FindResource(installed ? "SuccessBrush" : "WarningBrush") as IBrush;
-
-        InstallPathValue.Text = _backend.HybridDirectory;
-        DumpValue.Text = dump ? _settings.GamePath : "Not configured";
-
-        var info = _backend.GameInfo;
-        VersionValue.Text = info.Version.Length > 0 ? info.Version : "—";
-        TitleIdValue.Text = info.TitleId.Length > 0 ? info.TitleId : "PPSA21567";
+        var (titleId, version) = _backend.GameInfo;
+        VersionValue.Text = version.Length > 0 ? version : "Unknown";
+        TitleIdValue.Text = titleId.Length > 0 ? titleId : "Unknown";
         InstalledValue.Text = _backend.InstalledAt;
-
-        var (anyPs5, kyty) = _backend.ToolVersions();
-        AnyPs5Value.Text = anyPs5;
-        KytyValue.Text = kyty;
-
-        SizeValue.Text = "…";
+        (AnyPs5Value.Text, KytyValue.Text) = _backend.ToolVersions();
         _ = LoadSizeAsync();
 
-        _confirmRemove = false;
-        RemoveButton.Content = "Remove Runtime";
+        _confirmUninstall = false;
+        UninstallButton.Content = "Uninstall AstroHybrid";
+        ShowGameOutput();
     }
 
-    private async System.Threading.Tasks.Task LoadSizeAsync()
+    private async Task LoadSizeAsync()
     {
         var size = await _backend.InstallSizeAsync();
-        await Dispatcher.UIThread.InvokeAsync(() =>
-            SizeValue.Text = size.Length > 0 ? size : "—");
+        SizeValue.Text = size.Length > 0 ? size : "Unknown";
     }
 
-    private async void RunSetup(object? sender, RoutedEventArgs e)
+    private void ShowGameOutput() => GameOutputBox.Show(_backend.GameOutputText);
+
+    private void ClearGameOutput(object? sender, RoutedEventArgs e)
     {
-        var window = new SetupWindow(_backend, _settings);
-        var owner = TopLevel.GetTopLevel(this) as Window;
-        if (owner is not null)
+        _backend.ClearGameOutput();
+        ShowGameOutput();
+    }
+
+    public async Task RunSetupAsync()
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner)
         {
-            await window.ShowDialog(owner);
+            return;
         }
-        else
-        {
-            window.Show();
-        }
+
+        await new SetupWindow(_backend, _settings).ShowDialog(owner);
         RefreshPage();
     }
+
+    private async void RunSetup(object? sender, RoutedEventArgs e) => await RunSetupAsync();
 
     private void OpenInstallFolder(object? sender, RoutedEventArgs e) => Open(_backend.HybridDirectory);
 
     private void OpenLogFolder(object? sender, RoutedEventArgs e) => Open(_backend.LogDirectory);
 
-    private static void Open(string path)
+    private void Open(string path)
     {
         try
         {
-            if (Directory.Exists(path))
-            {
-                Process.Start(new ProcessStartInfo("xdg-open") { ArgumentList = { path }, UseShellExecute = false });
-            }
+            Directory.CreateDirectory(path);
+            Process.Start(new ProcessStartInfo("xdg-open") { ArgumentList = { path }, UseShellExecute = false });
         }
-        catch
+        catch (Exception exception)
         {
-            // Opening a folder is best effort.
+            _backend.SetStatus($"Could not open the folder: {exception.Message}");
         }
     }
 
-    private void RemoveRuntime(object? sender, RoutedEventArgs e)
+    private void ExportSupportLogs(object? sender, RoutedEventArgs e)
     {
-        if (!_confirmRemove)
+        try
         {
-            _confirmRemove = true;
-            RemoveButton.Content = "Remove Runtime — click again to confirm";
+            _backend.SetStatus($"Exported support logs to {Path.GetFileName(_backend.ExportSupportLogs())}");
+        }
+        catch (Exception exception)
+        {
+            _backend.SetStatus($"Failed to export logs: {exception.Message}");
+        }
+    }
+
+    private void Uninstall(object? sender, RoutedEventArgs e)
+    {
+        if (!_confirmUninstall)
+        {
+            _confirmUninstall = true;
+            UninstallButton.Content = "Click again to uninstall";
             return;
         }
 
-        _backend.RemoveRuntime();
+        if (_backend.RemoveRuntime())
+        {
+            _backend.SetStatus("Uninstall complete. Run setup to reinstall.");
+        }
+
         RefreshPage();
     }
 }

@@ -4,50 +4,43 @@
              x:Class="AstroHybrid.App.Avalonia.Views.ControllerView">
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <StackPanel Margin="0,0,0,20">
-
-      <!-- DualSense -->
       <Border Classes="card">
         <StackPanel>
-          <TextBlock Text="DualSense over Bluetooth" Classes="section" Margin="0,0,0,10" />
-          <CheckBox x:Name="DsSpeakerBox" Content="Wireless speaker"
-                    IsCheckedChanged="OnCheckCommitted" />
-          <CheckBox x:Name="DsHapticsBox" Content="Wireless haptics"
-                    IsCheckedChanged="OnCheckCommitted" Margin="0,8,0,0" />
-          <TextBlock Classes="muted" Margin="0,8,0,0"
-                     Text="The runtime decides whether the pad is wireless; the launcher only forwards the preference." />
+          <TextBlock Text="DualSense" Classes="display section" />
+          <CheckBox x:Name="DsSpeakerBox" Content="Play sounds on the DualSense speaker over Bluetooth"
+                    Margin="0,10,0,0" IsCheckedChanged="OnCheckCommitted" />
+          <CheckBox x:Name="DsHapticsBox" Content="Play haptics over Bluetooth"
+                    Margin="0,12,0,0" IsCheckedChanged="OnCheckCommitted" />
+          <TextBlock Classes="muted" Margin="0,10,0,0" TextWrapping="Wrap"
+                     Text="These switches are for a controller connected over Bluetooth. They do not change a controller connected over USB." />
         </StackPanel>
       </Border>
 
-      <!-- Connected controllers -->
       <Border Classes="card">
         <StackPanel>
           <Grid ColumnDefinitions="*,Auto">
-            <TextBlock Grid.Column="0" Text="Connected Controllers" Classes="section" Margin="0,0,0,10" />
-            <Button Grid.Column="1" Theme="{StaticResource TextButton}" Content="Refresh"
-                    VerticalAlignment="Center" Click="RefreshControllers" />
+            <TextBlock Text="Connected Controllers" Classes="display section" />
+            <Button Grid.Column="1" Theme="{StaticResource TextButton}" Content="Refresh" VerticalAlignment="Center" Click="RefreshControllers" />
           </Grid>
-          <ItemsControl x:Name="PadList" Margin="0,4,0,0">
+          <ItemsControl x:Name="PadList" Margin="0,10,0,0">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="services:GamePadInfo">
                 <Border Classes="panel" Margin="0,5,0,0">
-                  <Grid ColumnDefinitions="Auto,*,Auto">
-                    <Path Grid.Column="0" Data="{StaticResource IconController}" Width="18" Height="18"
-                          Stretch="Uniform" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round"
-                          Stroke="{DynamicResource TextSecondaryBrush}" Margin="0,0,12,0"
-                          VerticalAlignment="Center" />
+                  <Grid ColumnDefinitions="Auto,*,Auto" MinHeight="24">
+                    <Path Classes="icon" Data="{StaticResource IconGamepad}" Stroke="#FFE6EAF0" StrokeThickness="1.3"
+                          Width="18" Margin="3,0,15,0" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                       <TextBlock Text="{Binding Name}" Classes="body" FontWeight="SemiBold" />
-                      <TextBlock Text="{Binding Type}" Classes="muted" />
-                      <TextBlock Text="✓ Connected" Classes="muted" FontSize="11" Margin="0,4,0,0"
-                                 Foreground="{DynamicResource SuccessBrush}" />
+                      <TextBlock Text="✓ Connected" Classes="muted" FontSize="11" LineHeight="15" Foreground="{StaticResource SuccessBrush}"
+                                 IsVisible="{Binding Type, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                     </StackPanel>
+                    <TextBlock Grid.Column="2" Text="{Binding Type}" Classes="muted" FontSize="10" LineHeight="13"
+                               VerticalAlignment="Center" Margin="12,0,0,0" />
                   </Grid>
                 </Border>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
-          <TextBlock x:Name="EmptyText" Classes="muted" Margin="0,6,0,0"
-                     Text="No DualSense controller was found." IsVisible="False" />
         </StackPanel>
       </Border>
     </StackPanel>
