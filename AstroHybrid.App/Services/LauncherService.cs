@@ -381,7 +381,7 @@ namespace AstroHybrid.App.Services
                 if (KeyBindings.TryWriteFile(settings, Path.Combine(_rootDirectory, "Build", "RunHybrid"), out var error))
                     env[KeyBindings.PathVariable] = KeyBindings.FileName;
                 else
-                    AppendDebugLog($"{KeyBindings.FileName} could not be written, so the game uses its default keys: {error}");
+                    AppendDebugLog(error);
             }
 
             // Game language (AnyPS5 console language number); Auto maps the Windows display language.

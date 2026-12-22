@@ -125,7 +125,7 @@ namespace AstroHybrid.Input
         public static double Sensitivity(IKeyboardMouseSettings settings) =>
             Math.Max(MinSensitivity, Math.Min(MaxSensitivity, settings.MouseSensitivity ?? DefaultSensitivity));
 
-        /// <summary>Writes the file the game reads. A failure leaves no file, so the game uses its built-in defaults.</summary>
+        /// <summary>Writes the file the game reads. A failure removes the old file if it can, and error says which keys the game then uses.</summary>
         public static bool TryWriteFile(IKeyboardMouseSettings settings, string folder, out string error)
         {
             var bindings = Effective(settings);
@@ -137,19 +137,22 @@ namespace AstroHybrid.Input
             error = "";
             try
             {
+                if (File.Exists(path)) File.SetAttributes(path, FileAttributes.Normal);
                 File.WriteAllLines(path, lines);
                 return true;
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                error = exception.Message;
+                var keys = "its default keys";
                 try
                 {
                     File.Delete(path);
                 }
                 catch (Exception deletion) when (deletion is IOException or UnauthorizedAccessException)
                 {
+                    if (File.Exists(path)) keys = "the previous keys";
                 }
+                error = $"{FileName} could not be written, so the game uses {keys}: {exception.Message}";
                 return false;
             }
         }

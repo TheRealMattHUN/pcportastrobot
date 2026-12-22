@@ -172,9 +172,8 @@ internal static class KeyBindingTests
         Require(File.ReadAllBytes(path)[0] == '#', "The file starts with a byte order mark");
 
         Require(!KeyBindings.TryWriteFile(settings, Path.Combine(folder, "missing"), out var error) && error != "", "A failed write was not reported");
-        if (!OperatingSystem.IsLinux()) return;
         File.SetAttributes(path, FileAttributes.ReadOnly);
-        Require(!KeyBindings.TryWriteFile(new AppSettings(), folder, out _) && !File.Exists(path), "A failed write left the previous keys in place");
+        Require(KeyBindings.TryWriteFile(new AppSettings(), folder, out _) && File.ReadLines(path).Contains("MouseSensitivity=1.0"), "A read-only file kept the previous keys");
     }
 
     private static void Require(bool condition, string message)

@@ -11,16 +11,19 @@ namespace AstroHybrid.App.Services
     internal static class WindowsKeyboard
     {
         internal const int WmKeyDown = 0x100, WmKeyUp = 0x101, WmSysKeyDown = 0x104, WmSysKeyUp = 0x105;
+        private const uint KeyToScanCode = 4;
         private const int VkControl = 0x11, VkMenu = 0x12;
         private const long ExtendedKey = 1L << 24, WasDown = 1L << 30;
 
         /// <summary>The SDL name of the key in a key message, read as SDL reads it, or null when it has none.</summary>
-        internal static string? KeyName(long lParam)
+        internal static string? KeyName(int virtualKey, long lParam)
         {
             var scanCode = (int)(lParam >> 16) & 0x7F;
             if ((lParam & ExtendedKey) != 0) scanCode |= 0xE000;
-            // Pause reports Num Lock's scan code without the extended flag.
-            if (scanCode == 0x45) scanCode = 0xE046;
+            // Remapping software may send a key without a scan code.
+            if (scanCode is 0 or 0xE000) scanCode = (int)MapVirtualKeyEx((uint)virtualKey, KeyToScanCode, GetKeyboardLayout(0));
+            // Pause reports Num Lock's scan code without the extended flag, and its virtual key maps to 0xE11D.
+            if (scanCode is 0x45 or 0xE11D) scanCode = 0xE046;
             return PhysicalKeys.NamesByScanCode.TryGetValue(scanCode, out var name) ? name : null;
         }
 

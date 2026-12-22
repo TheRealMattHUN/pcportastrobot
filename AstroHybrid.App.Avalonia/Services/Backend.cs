@@ -341,7 +341,7 @@ public sealed class Backend
     {
         if (!KeyBindings.TryWriteFile(settings, HybridDirectory, out var error) && HybridReady)
         {
-            Emit($"{KeyBindings.FileName} could not be written, so the game uses its default keys: {error}");
+            Emit(error);
         }
     }
 

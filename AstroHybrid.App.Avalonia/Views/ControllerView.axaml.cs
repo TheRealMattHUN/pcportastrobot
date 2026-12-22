@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -17,10 +18,10 @@ public partial class ControllerView : UserControl, IPageRefresh
     private Window? _window;
 
     // The key that is down, to tell its repeats from a new press.
-    private PhysicalKey _heldKey;
+    private PhysicalKey? _heldKey;
 
     // The key a box took. The rest of its press must not reach the box, which Enter and Space would click.
-    private PhysicalKey _takenKey;
+    private PhysicalKey? _takenKey;
 
     public ControllerView(Backend backend, AppSettings settings)
     {
@@ -88,8 +89,15 @@ public partial class ControllerView : UserControl, IPageRefresh
     // The file is written here too, for a start from a terminal.
     private void SaveKeyboard()
     {
-        _backend.SaveSettings(_settings);
         _backend.WriteKeyBindings(_settings);
+        try
+        {
+            _backend.SaveSettings(_settings);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _backend.SetStatus($"Settings not saved: {exception.Message}");
+        }
     }
 
     private void OnKeyBoxClicked(object? sender, RoutedEventArgs e)
@@ -118,8 +126,8 @@ public partial class ControllerView : UserControl, IPageRefresh
     private void OnWindowKeyUp(object? sender, KeyEventArgs e)
     {
         e.Handled |= e.PhysicalKey == _takenKey;
-        _takenKey = PhysicalKey.None;
-        _heldKey = PhysicalKey.None;
+        _takenKey = null;
+        _heldKey = null;
     }
 
     private void OnWindowPointerPressed(object? sender, PointerPressedEventArgs e)
@@ -131,7 +139,10 @@ public partial class ControllerView : UserControl, IPageRefresh
             return;
         }
         e.Handled = true;
-        Press(e.GetCurrentPoint(null).Properties.PointerUpdateKind switch
+        var button = e.GetCurrentPoint(null).Properties.PointerUpdateKind;
+        // The second click of a double-click on the box is not a choice of the left button.
+        if (button == PointerUpdateKind.LeftButtonPressed && e.ClickCount > 1) return;
+        Press(button switch
         {
             PointerUpdateKind.LeftButtonPressed => "Mouse:Left",
             PointerUpdateKind.RightButtonPressed => "Mouse:Right",
@@ -152,7 +163,8 @@ public partial class ControllerView : UserControl, IPageRefresh
     {
         CancelListening();
         // Its release goes to another window.
-        _heldKey = PhysicalKey.None;
+        _heldKey = null;
+        _takenKey = null;
     }
 
     private void Press(string? input)

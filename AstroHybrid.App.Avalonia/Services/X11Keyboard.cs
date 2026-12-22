@@ -46,8 +46,21 @@ internal static class X11Keyboard
     {
         if (keysym is >= 0xFE50 and <= 0xFE5C) return DeadKeys[(int)(keysym - 0xFE50)].ToString();
         // Latin-1 keysyms are their own character. libxkbcommon knows the older national ones, such as ő.
-        var code = keysym is > 0x20 and <= 0xFF ? (uint)keysym : xkb_keysym_to_utf32((uint)keysym);
+        var code = keysym is > 0x20 and <= 0xFF ? (uint)keysym : NationalCharacter((uint)keysym);
         return code > 0x20 && char.ConvertFromUtf32((int)code) is var text && !char.IsControl(text, 0) ? text.ToUpperInvariant() : null;
+    }
+
+    // Without libxkbcommon only the national letters lose their label.
+    private static uint NationalCharacter(uint keysym)
+    {
+        try
+        {
+            return xkb_keysym_to_utf32(keysym);
+        }
+        catch (DllNotFoundException)
+        {
+            return 0;
+        }
     }
 
     // XkbStateRec. Only the active layout is read.

@@ -71,7 +71,7 @@ namespace AstroHybrid.App.Views
             {
                 case WindowsKeyboard.WmKeyDown or WindowsKeyboard.WmSysKeyDown:
                     var press = (long)message.lParam;
-                    var key = WindowsKeyboard.KeyName(press);
+                    var key = WindowsKeyboard.KeyName((int)message.wParam, press);
                     var isRepeat = WindowsKeyboard.IsRepeat(press);
                     handled |= listening || isRepeat && key != null && key == _takenKey;
                     if (!listening || isRepeat || WindowsKeyboard.IsAltGrControl(message)) return;
@@ -79,7 +79,7 @@ namespace AstroHybrid.App.Views
                     Press(key);
                     break;
                 case WindowsKeyboard.WmKeyUp or WindowsKeyboard.WmSysKeyUp:
-                    handled |= listening || _takenKey != null && WindowsKeyboard.KeyName((long)message.lParam) == _takenKey;
+                    handled |= listening || _takenKey != null && WindowsKeyboard.KeyName((int)message.wParam, (long)message.lParam) == _takenKey;
                     _takenKey = null;
                     break;
                 case WmNonClientLeftButtonDown:
@@ -97,6 +97,8 @@ namespace AstroHybrid.App.Views
                 return;
             }
             e.Handled = true;
+            // The second click of a double-click on the box is not a choice of the left button.
+            if (e.ChangedButton == MouseButton.Left && e.ClickCount > 1) return;
             Press("Mouse:" + e.ChangedButton switch
             {
                 MouseButton.XButton1 => "X1",
@@ -108,7 +110,12 @@ namespace AstroHybrid.App.Views
         // The prompt would not move with the page.
         private void OnWindowMouseWheel(object sender, MouseWheelEventArgs e) => e.Handled |= _keyboard?.Listening != null;
 
-        private void OnWindowDeactivated(object? sender, EventArgs e) => CancelListening();
+        private void OnWindowDeactivated(object? sender, EventArgs e)
+        {
+            CancelListening();
+            // Its release goes to another window.
+            _takenKey = null;
+        }
 
         private void Press(string? input)
         {

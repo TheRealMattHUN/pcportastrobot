@@ -35,7 +35,16 @@ namespace AstroHybrid.App.Tests
         [InlineData(0x015B, null)]
         public void KeyMessagesGiveTheSdlName(int scanCode, string? expected)
         {
-            Assert.Equal(expected, WindowsKeyboard.KeyName((long)scanCode << 16 | 1));
+            Assert.Equal(expected, WindowsKeyboard.KeyName(0, (long)scanCode << 16 | 1));
+        }
+
+        [Theory]
+        [InlineData(0x20, "Space")]
+        [InlineData(0x25, "Left")]
+        [InlineData(0x13, "Pause")]
+        public void AKeyWithoutAScanCodeIsFoundByItsVirtualKey(int virtualKey, string expected)
+        {
+            Assert.Equal(expected, WindowsKeyboard.KeyName(virtualKey, 1));
         }
 
         [Fact]
