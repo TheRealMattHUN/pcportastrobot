@@ -263,6 +263,8 @@ def launch_environment(args: argparse.Namespace) -> dict[str, str]:
         env.setdefault("DISABLE_VK_LAYER_VALVE_steam_fossilize_1", "1")
         # Without Kyty's loader there is no title metadata, and Kyty keeps no shader caches without an ID.
         env.setdefault("ASTROHYBRID_CACHE_TITLE_ID", TITLE_ID)
+        # Off by default in Kyty: without it only the driver's half of the compiled shaders is kept between runs.
+        env.setdefault("KYTY_PROGRAM_CACHE", "1")
         # Give the Kyty command-processor thread a physical core of its own (Linux patch 0008):
         # ~+11% in Sky Garden, which is bound by that thread. KYTY_CPU_RESERVE=off (or --env) opts out.
         env.setdefault("KYTY_CPU_RESERVE", "cp")
