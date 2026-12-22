@@ -18,6 +18,7 @@ The script needs a finished `Build\RunHybrid`. Without a game dump, create it wi
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File Tools\build.ps1 -LibrariesOnly
+python Tools\prepare_sources.py kyty
 Tools\hybrid\build-kyty-pgo.cmd
 python -I Tools\hybrid\make_run_hybrid.py --without-game
 ```

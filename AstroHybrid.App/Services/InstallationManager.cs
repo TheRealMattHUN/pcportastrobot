@@ -162,21 +162,16 @@ namespace AstroHybrid.App.Services
                 catch { }
             }
 
-            foreach (var candidate in new[] { @"E:\AstroHybrid-Work\source\kyty", @"C:\kyty-src19" })
-            {
-                var gitHash = TryReadGitShortHead(candidate);
-                if (!string.IsNullOrEmpty(gitHash))
-                    return gitHash!;
-            }
-
-            return "unknown";
+            return TryReadGitShortHead(Path.Combine(rootDirectory, "Tools", "KytyPS5-jetsku")) ?? "unknown";
         }
 
         private static string? TryReadGitShortHead(string repoDir)
         {
             try
             {
-                if (!Directory.Exists(Path.Combine(repoDir, ".git")))
+                // In a submodule .git is a file.
+                var git = Path.Combine(repoDir, ".git");
+                if (!Directory.Exists(git) && !File.Exists(git))
                     return null;
 
                 var psi = new ProcessStartInfo("git", "rev-parse --short HEAD")

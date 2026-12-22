@@ -21,6 +21,27 @@ removes what the earlier patches added on top of the PS5 version: DLSS, FSR, XeS
 Reflex, frame-rate and game-speed options, cheats, the Control Centre, overlays and trophy popups. It also
 limits input to the DualSense. The fixes and performance work of the earlier patches stay.
 
+## Getting the sources
+
+AnyPS5 and KytyPS5 are git submodules in `Tools/AnyPS5` and `Tools/KytyPS5-jetsku`, pinned to the commits above.
+One command downloads both, checks out the pinned commits and applies the patches:
+
+```
+python Tools/prepare_sources.py
+```
+
+Add `anyps5` or `kyty` to prepare only one, or `--stock` to leave the patches out. A plain `git clone` of this
+repository is enough, because the script fetches what is missing. Run it again after pulling new patches. It stops
+if a submodule holds changes you have not saved on a branch.
+
+`git submodule update` puts a submodule back on its unpatched commit, so run the script after it.
+
+- **Change a source:** commit in the submodule, then save the commit with `git format-patch -1` as the next number in
+  the matching folder under `Source/`.
+- **Move to a newer upstream commit:** check it out in the submodule, then run `git add --force Tools/AnyPS5` (or
+  `Tools/KytyPS5-jetsku`) here. `--force` is needed because `.gitmodules` hides the patched state from git. For Kyty,
+  also update the tag in `Tools/hybrid/kyty_build_record.ps1`.
+
 ## Kyty GPU runtime (`kyty_gpu.dll`)
 
 Base: https://github.com/Jetsku/KytyPS5, tag `u59-windows-20261024-int21`.
@@ -29,19 +50,11 @@ the bridge (`src/hybrid/kytyGpuBridge.cpp`, `kytyGpuApi.h`, `kyty_gpu.def`, `kyt
 DLL link script (`tools/hybrid/build_kyty_gpu.py`). The older `Source/hybrid/patches` folder is a subset
 of this series, kept for history.
 
-```
-git clone -c core.autocrlf=false https://github.com/Jetsku/KytyPS5.git kyty
-cd kyty
-git checkout u59-windows-20261024-int21
-git submodule update --init --recursive
-git am --keep-cr <this repo>/Source/kyty-hybrid/*.patch
-```
-
 Build on Windows with the Visual Studio 2022 Build Tools (C++ workload), LLVM 22.1.3, CMake, Ninja, Python
 and glslang on `PATH` (the Vulkan SDK has glslang):
 
 ```
-set KYTY_SRC=<the checkout above>
+python Tools\prepare_sources.py kyty
 set KYTY_LLVM=<LLVM 22.1.3>\bin
 Tools\hybrid\build-kyty-pgo.cmd
 ```
@@ -71,20 +84,8 @@ Build the runtime with all patches in `Source/anyps5`, including:
   - **Submodule:** the patch adds `3rdparty/ps5pkg`, [far-ps5pkg](https://github.com/danzig666/far-ps5pkg).
     Its package-reading core is GPL-2.0-or-later, built with `PS5PKG_GPL2_ONLY`.
   - **`ps5pkgx.exe`:** the setup tool shipped in `tools\` is built from the same submodule.
-  - **Before building:** run `git submodule update --init --recursive` after `git am`, so the submodule is
-    fetched.
 
-```
-git clone https://github.com/boykopovar/AnyPS5.git anyps5
-cd anyps5
-git checkout -b astrobot-zar 319621ba2e578bd053b0baba2877fe70520e0737
-git submodule update --init --recursive
-git am --keep-cr <this repo>/Source/anyps5/*.patch
-git rev-parse HEAD^{tree}
-```
-
-Apply patches in filename order. `Tools/build.ps1` uses this canonical series, not the older
-`Source/patches` subset. The build script fetches sources directly from public GitHub.
+`Tools/build.ps1` runs `prepare_sources.py` itself. It uses this series, not the older `Source/patches` subset.
 
 Build with WinLibs GCC 15.2.0 (posix-seh UCRT) as `Tools/build.ps1` does (`-LibrariesOnly` needs no game dump): configure with Ninja in
 Release, build everything and the `libs` target. `core/relinker/relinker.exe` is the relinker; the

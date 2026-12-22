@@ -10,7 +10,7 @@ powershell -ExecutionPolicy Bypass -File Tools\build.ps1
 What it does (each stage verified on 2026-10-28):
 
 1. Downloads WinLibs GCC 15.2.0 posix-seh UCRT r7 (the toolchain AnyPS5's Windows CI pins) to `Tools/winlibs`.
-2. Clones AnyPS5 at `2199ee0` + submodules into `Tools/AnyPS5`.
+2. Downloads the AnyPS5 submodule in `Tools/AnyPS5` and applies the patches from `Source/anyps5`.
 3. Configures (`-G Ninja -DCMAKE_BUILD_TYPE=Release`, gcc/g++) into `Build/anyps5` (~2 min) and builds
    everything plus the `libs` target (~1 h on the Ryzen 5 5500, 2,219 steps). `SSL_CERT_FILE` is set to
    Git's CA bundle so FFmpeg's prebuilt download works.

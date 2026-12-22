@@ -73,7 +73,7 @@ jobs:
       - name: Prepare and build patched AnyPS5
         run: |
           chmod +x Tools/linux/*.sh Tools/linux/*.py
-          Tools/linux/prepare-anyps5.sh patched
+          python3 Tools/prepare_sources.py anyps5
           Tools/linux/build-anyps5.sh Build/anyps5-hybrid
 
       - name: Test native condition variables and controller speaker mixing
@@ -138,7 +138,7 @@ jobs:
           CXX: clang++
         run: |
           chmod +x Tools/linux/*.sh Tools/linux/*.py
-          Tools/linux/prepare-kyty.sh patched
+          python3 Tools/prepare_sources.py kyty
           Tools/linux/build-kyty.sh
 
       - name: Verify kyty_gpu.so exports

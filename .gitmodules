@@ -1,0 +1,10 @@
+# The build applies the patches in Source/ on top of the pinned commits. ignore = all keeps
+# those local commits out of git status and out of this repository's commits.
+[submodule "Tools/AnyPS5"]
+	path = Tools/AnyPS5
+	url = https://github.com/boykopovar/AnyPS5.git
+	ignore = all
+[submodule "Tools/KytyPS5-jetsku"]
+	path = Tools/KytyPS5-jetsku
+	url = https://github.com/Jetsku/KytyPS5.git
+	ignore = all

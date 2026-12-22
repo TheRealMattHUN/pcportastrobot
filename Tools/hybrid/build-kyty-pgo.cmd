@@ -4,7 +4,7 @@ rem "build" refuses a source that is not the pinned Kyty commit plus Source\kyty
 rem record, and writes .astrobot-kyty.json beside the DLL once the link succeeds (see record_kyty_build.ps1).
 rem Usage: build-kyty-pgo.cmd [configure|build]
 rem Folders, each overridable from the environment:
-rem   KYTY_SRC    patched Kyty checkout (Source\README.md)
+rem   KYTY_SRC    patched Kyty checkout; the default is the submodule, prepared by Tools\prepare_sources.py
 rem   KYTY_BUILD  CMake build folder
 rem   KYTY_GPU    folder that receives kyty_gpu.dll
 rem   KYTY_LLVM   bin folder of LLVM 22.1.3; other versions may not read the PGO profile
@@ -12,7 +12,7 @@ rem   KYTY_JOBS   parallel compile jobs
 rem glslang must be on PATH; the Vulkan SDK has it.
 setlocal
 for %%I in ("%~dp0..\..") do set "ROOT=%%~fI"
-if not defined KYTY_SRC set "KYTY_SRC=C:\kyty-src19"
+if not defined KYTY_SRC set "KYTY_SRC=%ROOT%\Tools\KytyPS5-jetsku"
 if not defined KYTY_BUILD set "KYTY_BUILD=%ROOT%\Build\kyty-pgo"
 if not defined KYTY_GPU set "KYTY_GPU=%ROOT%\Build\kyty-gpu-pgo"
 if not defined KYTY_LLVM set "KYTY_LLVM=C:\Program Files\LLVM\bin"

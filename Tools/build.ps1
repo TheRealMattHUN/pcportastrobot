@@ -12,8 +12,6 @@ $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 $Tools = "$Root\Tools"
 $Game = if ($GameDumpPath) { (Resolve-Path -LiteralPath $GameDumpPath).Path } else { "$Root\Game\PPSA21567-app" }
-$AnyPS5Commit = '319621ba2e578bd053b0baba2877fe70520e0737' # Source/anyps5/*.patch is the canonical series
-$AnyPS5Url = 'https://github.com/boykopovar/AnyPS5.git'
 $WinLibs = 'https://github.com/brechtsanders/winlibs_mingw/releases/download/15.2.0posix-14.0.0-ucrt-r7/winlibs-x86_64-posix-seh-gcc-15.2.0-mingw-w64ucrt-14.0.0-r7.zip'
 $SevenZip = 'C:\Program Files\7-Zip\7z.exe'
 
@@ -27,20 +25,8 @@ if (-not $SkipToolchain) {
         curl.exe -sSfL -o "$Tools\dl\winlibs.zip" $WinLibs; Check
         & $SevenZip x "$Tools\dl\winlibs.zip" "-o$Tools\winlibs" -y | Out-Null; Check
     }
-    $Patches = @(Get-ChildItem -LiteralPath "$Root\Source\anyps5" -Filter '*.patch' -File | Sort-Object Name)
-    if ($Patches.Count -eq 0) { throw 'The canonical Source\anyps5 patch series is missing.' }
-    if (-not (Test-Path "$Tools\AnyPS5\.git")) {
-        Step 'Cloning AnyPS5'
-        git clone --no-checkout --filter=blob:none $AnyPS5Url "$Tools\AnyPS5"; Check
-    }
-    # Fetch the exact revision, not a moving main branch or an arbitrary shallow-history window.
-    git -C "$Tools\AnyPS5" fetch --filter=blob:none $AnyPS5Url $AnyPS5Commit; Check
-    git -C "$Tools\AnyPS5" checkout -B astrobot $AnyPS5Commit; Check
-    foreach ($patch in $Patches) {
-        Step "Applying $($patch.Name)"
-        git -C "$Tools\AnyPS5" -c user.name=local -c user.email=local@localhost am --3way $patch.FullName; Check
-    }
-    git -C "$Tools\AnyPS5" submodule update --init --recursive --depth 1 -j 8; Check
+    Step 'Checking out AnyPS5 and applying its patches'
+    python -I "$Tools\prepare_sources.py" anyps5; Check
 }
 
 $env:PATH = "$Tools\winlibs\mingw64\bin;C:\Program Files\Git\cmd;C:\Program Files\Git\usr\bin;$env:PATH"

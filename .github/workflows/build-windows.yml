@@ -61,7 +61,6 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 240
     env:
-      KYTY_SRC: ${{ github.workspace }}\kyty
       KYTY_LLVM: ${{ github.workspace }}\llvm\bin
       KYTY_JOBS: 4
       LLVM_URL: https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.3/clang+llvm-22.1.3-x86_64-pc-windows-msvc.tar.xz
@@ -81,13 +80,7 @@ jobs:
           "$PWD\glslang\bin" >> $env:GITHUB_PATH
           python -m pip install ninja
       - name: Check out Kyty and apply the patch series
-        shell: bash
-        run: |
-          git clone -q --no-checkout --filter=blob:none -c core.autocrlf=false -c core.longpaths=true https://github.com/Jetsku/KytyPS5.git kyty
-          cd kyty
-          git checkout -q 744705ee1df4b0acb1af382ff5c32ca4a20aa5f7
-          git submodule update --init --recursive --depth 1 -j 8
-          git -c user.name=local -c user.email=local@localhost am -q --3way --keep-cr "$GITHUB_WORKSPACE"/Source/kyty-hybrid/*.patch
+        run: python -I Tools/prepare_sources.py kyty
       - name: Build kyty_gpu.dll
         shell: cmd
         run: Tools\hybrid\build-kyty-pgo.cmd
@@ -102,15 +95,14 @@ jobs:
             Build/kyty-gpu-pgo/kyty_gpu.dll
             Build/kyty-gpu-pgo/kyty_gpu.pdb
             Build/kyty-gpu-pgo/.astrobot-kyty.json
-            kyty/src/hybrid/kytyGpuNids.inc
-            kyty/tools/u59-preset.json
+            Tools/KytyPS5-jetsku/src/hybrid/kytyGpuNids.inc
+            Tools/KytyPS5-jetsku/tools/u59-preset.json
 
   package-windows-x64:
     needs: [launcher-tests, build-anyps5, build-kyty-gpu]
     runs-on: windows-2022
     timeout-minutes: 30
     env:
-      KYTY_SRC: ${{ github.workspace }}\kyty
       VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@v4

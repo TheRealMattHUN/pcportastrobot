@@ -9,8 +9,8 @@ SRC=${ANYPS5_SRC:-"$ROOT/Tools/AnyPS5"}
 BUILD=${1:-"$ROOT/Build/anyps5"}
 PYTHON=${PYTHON:-$(command -v python3)}
 
-if [ ! -d "$SRC" ]; then
-  echo "AnyPS5 is missing at $SRC; run Tools/linux/prepare-anyps5.sh first" >&2
+if [ ! -f "$SRC/CMakeLists.txt" ]; then
+  echo "AnyPS5 is missing at $SRC; run python3 Tools/prepare_sources.py anyps5 first" >&2
   exit 1
 fi
 
