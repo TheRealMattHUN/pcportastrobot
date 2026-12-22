@@ -212,6 +212,9 @@ public partial class MainWindow : Window
                 return;
             }
         }
+        _backend.SetStatus("Preparing the button prompts...", true);
+        var keyboardLayout = X11Keyboard.ReadLayout();
+        await Task.Run(() => _backend.WriteButtonPrompts(_settings, keyboardLayout));
         _backend.StartGame(_settings);
     }
 

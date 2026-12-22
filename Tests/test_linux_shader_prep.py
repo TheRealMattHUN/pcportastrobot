@@ -74,6 +74,23 @@ class ShaderPrepTests(unittest.TestCase):
             self.assertEqual(self.prepare("--check"), 0)
         self.assertEqual(play({"ASTROHYBRID_KEYMAP": "/mine.txt"}), "/mine.txt")
 
+    def test_button_prompts_go_with_the_launchers_key_bindings(self):
+        self.prepare()
+
+        def play(user, *arguments):
+            with patch.object(os, "execve") as start, patch.object(os, "chdir"), patch.dict(os.environ, user), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                launcher.main(["run", "--hybrid", *arguments])
+            return start.call_args.args[2].get("ASTROHYBRID_PROMPTS")
+        (self.run_dir / "keymap.txt").write_text("Cross=Space")
+        self.assertIsNone(play({}))
+        (self.run_dir / "prompts.bin").write_text("table")
+        self.assertEqual(play({}), "prompts.bin")
+        self.assertEqual(self.prepare("--check"), 0)
+        self.assertEqual(play({"ASTROHYBRID_PROMPTS": "0"}), "0")
+        self.assertIsNone(play({"ASTROHYBRID_KEYMAP": "/mine.txt"}))
+        self.assertIsNone(play({}, "--env", "ASTROHYBRID_KEYMAP", "/mine.txt"))
+
     def test_a_driver_update_prepares_again(self):
         driver = self.run_dir / "driver.so"
         driver.write_text("old")

@@ -56,6 +56,8 @@
     <Compile Include="ControllerDetectorTests.cs" />
     <Compile Include="LaunchEnvironmentTests.cs" />
     <Compile Include="KeyboardMouseTests.cs" />
+    <Compile Include="ButtonPromptLaunchTests.cs" />
+    <Compile Include="..\AstroHybrid.LinuxBackend.Tests\ButtonPromptTests.cs" />
     <Compile Include="SettingsPersistenceTests.cs" />
     <Compile Include="NavigationCommandTests.cs" />
     <Compile Include="Batch2MaintenanceTests.cs" />

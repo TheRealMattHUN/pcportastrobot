@@ -10,6 +10,7 @@ using System.Windows;
 using AstroHybrid.App.Models;
 using AstroHybrid.App.Views;
 using AstroHybrid.Input;
+using AstroHybrid.Input.Prompts;
 
 namespace AstroHybrid.App.Services
 {
@@ -59,6 +60,8 @@ namespace AstroHybrid.App.Services
             settings.LastLaunched = DateTime.Now;
             _settingsManager.Save(settings);
 
+            var keyboardLayout = WindowsKeyboard.ReadLayout();
+
             // Build environment variables from settings
             var launchSettings = new SettingsManager(_rootDirectory).Load();
             var selectedGpuName = hardware?.SelectedGpu?.Name;
@@ -74,6 +77,8 @@ namespace AstroHybrid.App.Services
                 }
                 if (!proceed) return 0;
             }
+
+            await Task.Run(() => AddButtonPrompts(envVars, launchSettings, keyboardLayout));
 
             var psi = new ProcessStartInfo
             {
@@ -327,6 +332,17 @@ namespace AstroHybrid.App.Services
             {
                 psi.EnvironmentVariables[kvp.Key] = kvp.Value;
             }
+        }
+
+        // Button pictures with the bound keys, unless the player uses a key file of their own.
+        internal void AddButtonPrompts(Dictionary<string, string> env, AppSettings settings, IReadOnlyDictionary<int, string> keyboardLayout)
+        {
+            if (Environment.GetEnvironmentVariable(ButtonPrompts.PathVariable) != null || !env.ContainsKey(KeyBindings.PathVariable)) return;
+            var runHybrid = Path.Combine(_rootDirectory, "Build", "RunHybrid");
+            if (ButtonPrompts.TryUpdate(settings, keyboardLayout, () => PromptFiles.Find(runHybrid), runHybrid, out var error))
+                env[ButtonPrompts.PathVariable] = ButtonPrompts.FileName;
+            else
+                AppendDebugLog(error);
         }
 
         internal static void AddDisplayEnvironment(Dictionary<string, string> env, AppSettings settings)

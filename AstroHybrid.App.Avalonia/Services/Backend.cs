@@ -12,6 +12,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using AstroHybrid.Input;
+using AstroHybrid.Input.Prompts;
 
 namespace AstroHybrid.App.Avalonia.Services;
 
@@ -344,6 +345,18 @@ public sealed class Backend
             Emit(error);
         }
     }
+
+    /// <summary>Draws the bound keys into the game's button pictures. It takes a second or two after a change, so not on the UI thread.</summary>
+    public void WriteButtonPrompts(AppSettings settings, IReadOnlyDictionary<int, string> keyboardLayout)
+    {
+        if (HybridReady && !ButtonPrompts.TryUpdate(settings, keyboardLayout, FindPromptFiles, HybridDirectory, out var error)) Emit(error);
+    }
+
+    public void RemoveOutdatedButtonPrompts(AppSettings settings, IReadOnlyDictionary<int, string> keyboardLayout) =>
+        ButtonPrompts.RemoveOutdated(settings, keyboardLayout, FindPromptFiles, HybridDirectory);
+
+    private PromptSource? FindPromptFiles() =>
+        PromptSource.FromDataFolder(Path.Combine(HybridDirectory, "app0", "data")) ?? PromptSource.FromArchive(Path.Combine(HybridDirectory, "app0.zar"));
 
     private async Task ObserveGameExitAsync(Process process)
     {

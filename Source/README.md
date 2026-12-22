@@ -98,6 +98,29 @@ MouseInvertY=0
 The game's error output names every line that was skipped. The constants for the feel of the camera, the tilt and the
 shake are at the top of `src/libs/hostPad.cpp`.
 
+### Button prompts
+
+Patch `0009` shows the bound keys on the game's button pictures while the keyboard or the mouse is in use.
+`ASTROHYBRID_PROMPTS=<path>` names the table with the pictures. A relative path starts at `Build/RunHybrid`. Without the
+variable, with `0`, or with a table that is damaged or has another version, the game keeps its own pictures.
+
+- **Table:** the launchers write `Build/RunHybrid/prompts.bin` before the game starts, from the textures in the player's
+  own game. It holds each button texture as the game has it and a version with the key. They build it again when the keys,
+  the keyboard layout, the game files or the drawing code changed. `AstroHybrid.Input/Prompts` holds the format and the drawing.
+  The table contains game artwork, so never publish one.
+- **Upload:** the texture cache compares a 64 KB BC7 upload with the table and uploads the keyboard version in its place.
+  It never writes to the game's memory. After a change of device it uploads the pictures in use again.
+- **Device in use:** a bound key or mouse button, or a button of the controller. A stick or a trigger counts once it is pushed
+  past half its way. Moving the mouse, tilting the controller and touching its touchpad do not count. A game that starts
+  without a DualSense starts with the keys.
+
+These are test badges before and after, on the 3 mip levels that get a key. They are not the game's pictures.
+
+![Test badges before and after](../docs/screenshots/button-prompts.png)
+
+The launchers leave the prompts off when `ASTROHYBRID_KEYMAP` names a player's own file, because the pictures would show
+the launcher's keys.
+
 ## AnyPS5 system libraries and relinker
 
 Base: https://github.com/boykopovar/AnyPS5, commit `319621ba2e578bd053b0baba2877fe70520e0737` (on `main`).

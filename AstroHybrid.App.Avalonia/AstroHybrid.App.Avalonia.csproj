@@ -17,11 +17,14 @@
     <PackageReference Include="Avalonia.Desktop" Version="11.3.23" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.23" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.23" />
+    <PackageReference Include="ZstdSharp.Port" Version="0.8.8" />
     <PackageReference Include="Avalonia.Diagnostics" Version="11.3.23" Condition="'$(Configuration)' == 'Debug'" />
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="../AstroHybrid.Input/*.cs" LinkBase="Input" />
+    <Compile Include="../AstroHybrid.Input/**/*.cs" LinkBase="Input" />
+    <Compile Include="../AstroHybrid.App/Services/ZArchiveReader.cs" Link="Input/ZArchiveReader.cs" />
+    <EmbeddedResource Include="Assets/Fonts/selawkb.ttf" LogicalName="selawkb.ttf" />
   </ItemGroup>
 
   <ItemGroup>

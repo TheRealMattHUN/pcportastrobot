@@ -12,6 +12,7 @@ CheckFullVersionSettings();
 CheckDualSenseDetection();
 DisplaySizeTests.Check();
 KeyBindingTests.Check();
+ButtonPromptTests.Check();
 if (!OperatingSystem.IsLinux())
 {
     Console.WriteLine("Settings and argument checks passed. Process lifecycle checks require Linux.");
