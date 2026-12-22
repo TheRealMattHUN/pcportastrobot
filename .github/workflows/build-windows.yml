@@ -1,0 +1,150 @@
+name: Build Windows x64 Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional GitHub Release tag to attach the Windows zip to (e.g. v1.2.41)"
+        required: false
+        default: ""
+      version:
+        description: "Package version string (e.g. 1.2.41)"
+        required: false
+        default: "1.2.41"
+
+permissions:
+  contents: write
+
+jobs:
+  launcher-tests:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: microsoft/setup-msbuild@v2
+      - name: Build the launcher and its tests
+        run: |
+          msbuild AstroHybrid.App/AstroHybrid.App.csproj /m /v:m /t:Restore,Rebuild /p:Configuration=Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          msbuild Tests/AstroHybrid.App.Tests/AstroHybrid.App.Tests.csproj /m /v:m /t:Restore,Rebuild /p:Configuration=Release
+      - name: Test the launcher and the release scripts
+        run: |
+          dotnet vstest Tests/AstroHybrid.App.Tests/bin/Release/AstroHybrid.App.Tests.dll
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          powershell -NoProfile -ExecutionPolicy Bypass -File Tests/test_managed_dependencies.ps1 -AppDir AstroHybrid.App/bin/Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          powershell -NoProfile -ExecutionPolicy Bypass -File Tests/test_release_runtime.ps1
+
+  build-anyps5:
+    runs-on: windows-2022
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the system libraries and the relinker
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File Tools/build.ps1 -LibrariesOnly
+      - name: Upload AnyPS5 outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-anyps5
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            Build/anyps5/core/relinker/relinker.exe
+            Build/anyps5/3rdparty/ps5pkg/ps5pkgx.exe
+            Build/anyps5/core/libs/libs/*.prx
+            Build/anyps5/core/libs/libs/*.dll
+            Tools/winlibs/mingw64/bin/libgcc_s_seh-1.dll
+            Tools/winlibs/mingw64/bin/libstdc++-6.dll
+            Tools/winlibs/mingw64/bin/libwinpthread-1.dll
+
+  build-kyty-gpu:
+    runs-on: windows-2022
+    timeout-minutes: 240
+    env:
+      KYTY_SRC: ${{ github.workspace }}\kyty
+      KYTY_LLVM: ${{ github.workspace }}\llvm\bin
+      KYTY_JOBS: 4
+      LLVM_URL: https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.3/clang+llvm-22.1.3-x86_64-pc-windows-msvc.tar.xz
+      GLSLANG_URL: https://github.com/KhronosGroup/glslang/releases/download/16.7.0/glslang-16.7.0-windows-x86_64-release.zip
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LLVM, glslang and Ninja
+        run: |
+          curl.exe -sSfL -o llvm.tar.xz $env:LLVM_URL
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          mkdir llvm, glslang | Out-Null
+          C:\Windows\System32\tar.exe -xf llvm.tar.xz -C llvm --strip-components 1 '*/bin/clang-cl.exe' '*/bin/lld-link.exe' '*/bin/llvm-lib.exe' '*/bin/llvm-profdata.exe' '*/lib/clang/*'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          curl.exe -sSfL -o glslang.zip $env:GLSLANG_URL
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Expand-Archive glslang.zip glslang
+          "$PWD\glslang\bin" >> $env:GITHUB_PATH
+          python -m pip install ninja
+      - name: Check out Kyty and apply the patch series
+        shell: bash
+        run: |
+          git clone -q --no-checkout --filter=blob:none -c core.autocrlf=false -c core.longpaths=true https://github.com/Jetsku/KytyPS5.git kyty
+          cd kyty
+          git checkout -q 744705ee1df4b0acb1af382ff5c32ca4a20aa5f7
+          git submodule update --init --recursive --depth 1 -j 8
+          git -c user.name=local -c user.email=local@localhost am -q --3way --keep-cr "$GITHUB_WORKSPACE"/Source/kyty-hybrid/*.patch
+      - name: Build kyty_gpu.dll
+        shell: cmd
+        run: Tools\hybrid\build-kyty-pgo.cmd
+      - name: Upload kyty_gpu.dll
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-kyty-gpu
+          retention-days: 1
+          if-no-files-found: error
+          include-hidden-files: true
+          path: |
+            Build/kyty-gpu-pgo/kyty_gpu.dll
+            Build/kyty-gpu-pgo/kyty_gpu.pdb
+            Build/kyty-gpu-pgo/.astrobot-kyty.json
+            kyty/src/hybrid/kytyGpuNids.inc
+            kyty/tools/u59-preset.json
+
+  package-windows-x64:
+    needs: [launcher-tests, build-anyps5, build-kyty-gpu]
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      KYTY_SRC: ${{ github.workspace }}\kyty
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: microsoft/setup-msbuild@v2
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-anyps5
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-kyty-gpu
+      - name: Build the launcher
+        run: msbuild AstroHybrid.App/AstroHybrid.App.csproj /m /v:m /t:Restore,Rebuild /p:Configuration=Release
+      - name: Assemble and pack the release
+        run: |
+          python -I Tools/hybrid/make_run_hybrid.py --without-game
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          powershell -NoProfile -ExecutionPolicy Bypass -File Tools/release/get_fonts.ps1 -Out "$PWD\out\fonts\noto"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          powershell -NoProfile -ExecutionPolicy Bypass -File Tools/release/make_release.ps1 -Version $env:VERSION -Out "$PWD\out\release"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $zip = "AstroBotPC-AstroHybrid-$env:VERSION-Windows-x64.zip"
+          Set-Location out/release
+          "$((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant())  $zip" | Set-Content -Encoding ascii "$zip.sha256"
+          "ARCHIVE_NAME=$zip" >> $env:GITHUB_ENV
+      - name: Upload the Windows x64 zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ARCHIVE_NAME }}
+          path: |
+            out/release/${{ env.ARCHIVE_NAME }}
+            out/release/${{ env.ARCHIVE_NAME }}.sha256
+      - name: Attach to GitHub Release (if release_tag specified)
+        if: ${{ inputs.release_tag != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+        run: gh release upload $env:TAG "out/release/$env:ARCHIVE_NAME" "out/release/$env:ARCHIVE_NAME.sha256" --clobber

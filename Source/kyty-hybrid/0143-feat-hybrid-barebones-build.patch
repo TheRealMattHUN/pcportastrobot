@@ -119,8 +119,8 @@ Crash fixes, performance work, window fitting, GPU choice and shader caches stay
  tests/UpscalerViewCacheTests.cpp              |   92 -
  tests/VblankFrameLimitTests.cpp               |  137 --
  tests/VramBudgetTests.cpp                     |   40 -
- tools/hybrid/build_kyty_gpu.py                |    5 +-
- 107 files changed, 233 insertions(+), 23967 deletions(-)
+ tools/hybrid/build_kyty_gpu.py                |    6 +-
+ 107 files changed, 235 insertions(+), 23966 deletions(-)
  delete mode 100644 3rdparty/xess/LICENSE.txt
  delete mode 100644 3rdparty/xess/README.md
  delete mode 100644 3rdparty/xess/inc/xess/xess.h
@@ -26764,17 +26764,10 @@ index d214a519..ffc6e3d9 100644
  	if (g_failures != 0) {
  		std::printf("%d failure(s)\n", g_failures);
 diff --git a/tools/hybrid/build_kyty_gpu.py b/tools/hybrid/build_kyty_gpu.py
-index 19e8afb4..39fad630 100644
+index 19e8afb4..2c113200 100644
 --- a/tools/hybrid/build_kyty_gpu.py
 +++ b/tools/hybrid/build_kyty_gpu.py
-@@ -8,16 +8,13 @@ build directory is only read. Runs inside the Visual Studio x64 environment (vcv
- Usage: python tools/hybrid/build_kyty_gpu.py <kyty build dir> <out dir>
- """
- 
--import os
- import pathlib
- import re
- import subprocess
+@@ -15,9 +15,7 @@ import subprocess
  import sys
  
  ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -26785,6 +26778,15 @@ index 19e8afb4..39fad630 100644
  # Kyty core sources the hybrid branch changes: compiled here with kyty_emulator's flags, their
  # objects replace the emulator's in the link (the emulator build directory stays as it is).
  HYBRID_SOURCES = (
+@@ -36,6 +34,8 @@ def cache_value(build, name):
+ 
+ 
+ def vs_environment():
++    if "VSCMD_VER" in os.environ:
++        return dict(os.environ)
+     output = subprocess.run(f'cmd /s /c ""{VCVARS}" >nul && set"', capture_output=True, text=True, shell=True, check=True).stdout
+     env = dict(line.split("=", 1) for line in output.splitlines() if "=" in line)
+     if "INCLUDE" not in env or "LIB" not in env:
 -- 
 2.43.0
 

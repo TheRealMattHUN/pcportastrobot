@@ -20,7 +20,10 @@ if not defined KYTY_JOBS set "KYTY_JOBS=10"
 set "LLVM=%KYTY_LLVM:\=/%"
 set "PGO=%KYTY_SRC:\=/%/tools/pgo/u59-int21-1.profdata"
 set "RECORD=powershell -NoProfile -ExecutionPolicy Bypass -File "%ROOT%\Tools\hybrid\record_kyty_build.ps1""
-call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 10
+set "VS="
+for /f "usebackq delims=" %%I in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS=%%I"
+if not defined VS echo The C++ tools of Visual Studio are missing.& exit /b 10
+call "%VS%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 10
 set "PATH=%KYTY_LLVM%;%PATH%"
 if defined VULKAN_SDK set "PATH=%VULKAN_SDK%\Bin;%PATH%"
 if "%1"=="build" goto build
