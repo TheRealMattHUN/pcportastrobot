@@ -29,19 +29,8 @@ namespace AstroHybrid.App.Models
         public bool IsDiscrete { get; set; } = false;
         public bool IsIntegrated { get; set; } = false;
         public bool IsPrimaryDisplay { get; set; } = false;
-        public int RtxSeries { get; set; } = 0;
-        public bool SupportsDlss { get; set; } = false;
-        public bool SupportsFrameGeneration { get; set; } = false;
-        public bool SupportsReflex { get; set; } = false;
-        public int MaxFrameGenMultiplier { get; set; } = 1;
         // Dedicated video memory in MiB from the display driver's registry entry; 0 when unknown.
         public int VramMb { get; set; } = 0;
-        // Intel XeSS Super Resolution (ASTROHYBRID_XESS, AppSettings.Upscale = 3): any GPU with DP4a -
-        // Intel Arc and Iris Xe, NVIDIA GTX 10 and newer, AMD RDNA. The renderer keeps the game's own
-        // upscaling by itself when XeSS cannot start, so this only decides what the launcher offers.
-        public bool SupportsXess { get; set; } = false;
-        // Intel Arc (Xe-HPG, Xe2, Xe3) runs XeSS on its XMX matrix engines: the best image and speed.
-        public bool XessXmx { get; set; } = false;
 
         public string KindLabel => IsDiscrete ? "discrete" : IsIntegrated ? "integrated" : "graphics";
 
@@ -53,7 +42,7 @@ namespace AstroHybrid.App.Models
         // Every real adapter, in the order Windows reports them. Empty when enumeration fails.
         public System.Collections.Generic.List<GpuAdapter> Gpus { get; set; } = new();
 
-        // Index into Gpus, or -1 for automatic (the best card: discrete, then NVIDIA RTX).
+        // Index into Gpus, or -1 for automatic (a discrete card over integrated graphics).
         public int SelectedGpuIndex { get; set; } = -1;
 
         public void SelectGpu(int index)
@@ -61,7 +50,7 @@ namespace AstroHybrid.App.Models
             if (index >= -1 && index < Gpus.Count) SelectedGpuIndex = index;
         }
 
-        // The card the launcher's features describe and the game is expected to render on.
+        // The card the game is expected to render on.
         public GpuAdapter? SelectedGpu
         {
             get
@@ -69,9 +58,7 @@ namespace AstroHybrid.App.Models
                 if (Gpus.Count == 0) return null;
                 if (SelectedGpuIndex >= 0 && SelectedGpuIndex < Gpus.Count) return Gpus[SelectedGpuIndex];
                 // Automatic mirrors what the renderer does: a discrete card wins over integrated
-                // graphics; an RTX card wins over other discrete cards.
-                foreach (var gpu in Gpus)
-                    if (gpu.IsDiscrete && gpu.RtxSeries >= 20) return gpu;
+                // graphics.
                 foreach (var gpu in Gpus)
                     if (gpu.IsDiscrete) return gpu;
                 foreach (var gpu in Gpus)
@@ -81,13 +68,6 @@ namespace AstroHybrid.App.Models
         }
 
         public string GpuName => SelectedGpu?.Name ?? "Unknown GPU";
-        public int RtxSeries => SelectedGpu?.RtxSeries ?? 0;
-        public bool SupportsDlss => SelectedGpu?.SupportsDlss == true;
-        public bool SupportsFrameGeneration => SelectedGpu?.SupportsFrameGeneration == true;
-        public bool SupportsReflex => SelectedGpu?.SupportsReflex == true;
-        public int MaxFrameGenMultiplier => SelectedGpu?.MaxFrameGenMultiplier ?? 1;
-        public bool SupportsXess => SelectedGpu?.SupportsXess == true;
-        public bool XessXmx => SelectedGpu?.XessXmx == true;
         public string GpuVendor => SelectedGpu?.Vendor ?? "";
 
         public string CpuName { get; set; } = "Unknown CPU";
@@ -101,13 +81,8 @@ namespace AstroHybrid.App.Models
     public class ControllerInfo
     {
         public string Name { get; set; } = "";
-        public string Type { get; set; } = ""; // "DualSense", "Xbox", "Switch", "Generic"
         public string InstanceId { get; set; } = "";
-        public bool HasMotionSensors { get; set; } = false;
-        public bool HasHaptics { get; set; } = false;
-        public bool HasTriggerEffects { get; set; } = false;
-        public int BatteryLevel { get; set; } = -1;
-        public bool IsConnected { get; set; } = true;
+        public bool IsConnected { get; set; } = false;
     }
 
     public class InstallationState

@@ -1,4 +1,4 @@
-From d63d6736efb6d2817217f38a171753f8c2cb0292 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: AstroHybrid contributors <noreply@localhost>
 Date: Wed, 9 Dec 2026 06:40:56 +0000
 Subject: [PATCH] Adapt PR481 Wine literal lookup and same-call missing-leaf
@@ -14,7 +14,7 @@ Source: PR #481. Windows guest_path_case and pad_command_file tests pass. Wine r
  5 files changed, 349 insertions(+), 32 deletions(-)
 
 diff --git a/core/libs/prx/libc/src/General.cpp b/core/libs/prx/libc/src/General.cpp
-index 21c5e363ce..38e566edf2 100644
+index 6a5e98fd9a..ff6045f001 100644
 --- a/core/libs/prx/libc/src/General.cpp
 +++ b/core/libs/prx/libc/src/General.cpp
 @@ -2,6 +2,7 @@
@@ -33,7 +33,7 @@ index 21c5e363ce..38e566edf2 100644
  #include <io.h>
  #else
  #include <ctime>
-@@ -194,6 +196,111 @@ bool SameRelinkedStem(std::string_view filename, std::string_view name) {
+@@ -183,6 +185,111 @@ bool SameRelinkedStem(std::string_view filename, std::string_view name) {
  }
  
  #ifdef _WIN32
@@ -145,7 +145,7 @@ index 21c5e363ce..38e566edf2 100644
  bool CaseInsensitiveDirectoryWindows(const std::filesystem::path& directory) {
      const auto handle = CreateFileW(directory.c_str(), FILE_READ_ATTRIBUTES,
          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
-@@ -231,6 +338,7 @@ std::error_code MatchNamesWindows(const std::filesystem::path& directory, std::s
+@@ -220,6 +327,7 @@ std::error_code MatchNamesWindows(const std::filesystem::path& directory, std::s
  
  std::error_code MatchNames(const std::filesystem::path& directory, std::span<NameMatch> names) {
  #ifdef _WIN32
@@ -153,7 +153,7 @@ index 21c5e363ce..38e566edf2 100644
      bool stem = false;
      for (const auto& name : names) stem = stem || name.stem;
      if (!stem && CaseInsensitiveDirectoryWindows(directory)) return MatchNamesWindows(directory, names);
-@@ -293,7 +401,8 @@ std::filesystem::path Child(std::filesystem::path parent, const std::string& nam
+@@ -282,7 +390,8 @@ std::filesystem::path Child(std::filesystem::path parent, const std::string& nam
      return parent;
  }
  
@@ -163,7 +163,7 @@ index 21c5e363ce..38e566edf2 100644
      const auto direct = Child(root, JoinNames(relative));
      std::error_code error;
      auto first = relative.begin();
-@@ -302,6 +411,51 @@ std::filesystem::path ResolveHostPath(std::filesystem::path root, const std::vec
+@@ -291,6 +400,51 @@ std::filesystem::path ResolveHostPath(std::filesystem::path root, const std::vec
      if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0) return direct;
      const auto failure = GetLastError();
      const bool missing = attributes == INVALID_FILE_ATTRIBUTES && (failure == ERROR_FILE_NOT_FOUND || failure == ERROR_PATH_NOT_FOUND);
@@ -215,8 +215,8 @@ index 21c5e363ce..38e566edf2 100644
      if (!missing && std::filesystem::exists(direct, error)) return direct;
      for (auto last = relative.end(); last != relative.begin();) {
          const auto parent = Child(root, JoinNames(std::vector<std::string>(relative.begin(), std::prev(last))));
-@@ -349,7 +503,7 @@ std::optional<std::filesystem::path> ResolveOverlay(const std::string& guestPath
-     return std::nullopt;
+@@ -325,7 +479,7 @@ std::filesystem::path ResolveHostPath(std::filesystem::path root, const std::vec
+     return module ? PathOrRelinkedModule(root) : root;
  }
  
 -std::optional<std::filesystem::path> ResolveAlias(const std::string& guestPath, bool module) {
@@ -224,7 +224,7 @@ index 21c5e363ce..38e566edf2 100644
      const auto relative = TrimSlashes(guestPath.c_str());
      auto& aliases = Aliases();
      std::lock_guard lock(aliases.mutex);
-@@ -368,7 +522,7 @@ std::optional<std::filesystem::path> ResolveAlias(const std::string& guestPath,
+@@ -344,7 +498,7 @@ std::optional<std::filesystem::path> ResolveAlias(const std::string& guestPath,
              result /= "";
              return module ? PathOrRelinkedModule(result) : result;
          }
@@ -233,17 +233,14 @@ index 21c5e363ce..38e566edf2 100644
      }
      return std::nullopt;
  }
-@@ -400,13 +554,14 @@ std::optional<std::filesystem::path> ProvidedPath(const WorkingDirectory& state,
+@@ -376,10 +530,11 @@ std::optional<std::filesystem::path> ProvidedPath(const WorkingDirectory& state,
      if (provided.empty()) return std::nullopt;
      return provided.make_preferred();
  }
 -std::filesystem::path HostPath(WorkingDirectory& state, const std::vector<std::string>& names, bool module = false) {
+-    if (auto aliased = ResolveAlias(JoinNames(names), module)) return *aliased;
 +std::filesystem::path HostPath(WorkingDirectory& state, const std::vector<std::string>& names, bool module = false,
 +    bool* missingLeaf = nullptr) {
-     if (!module) {
-         if (auto overlaid = ResolveOverlay(JoinNames(names))) return *overlaid;
-     }
--    if (auto aliased = ResolveAlias(JoinNames(names), module)) return *aliased;
 +    if (auto aliased = ResolveAlias(JoinNames(names), module, missingLeaf)) return *aliased;
      if (auto provided = ProvidedPath(state, names)) return *provided;
 -    return ResolveHostPath(state.root, names, module).make_preferred();
@@ -251,7 +248,7 @@ index 21c5e363ce..38e566edf2 100644
  }
  void RequireHostDirectory(WorkingDirectory& state, const std::vector<std::string>& names) {
      const auto host = HostPath(state, names);
-@@ -439,7 +594,8 @@ std::vector<std::string> WithTrailingSeparator(std::vector<std::string> names, b
+@@ -412,7 +567,8 @@ std::vector<std::string> WithTrailingSeparator(std::vector<std::string> names, b
      if (trailing && !names.empty()) names.emplace_back();
      return names;
  }
@@ -261,7 +258,7 @@ index 21c5e363ce..38e566edf2 100644
      std::string text(path);
      constexpr std::size_t MaxPath = 1024;
      constexpr std::size_t MaxName = 255;
-@@ -478,7 +634,7 @@ std::filesystem::path Resolve(WorkingDirectory& state, const char* path, bool mo
+@@ -451,7 +607,7 @@ std::filesystem::path Resolve(WorkingDirectory& state, const char* path, bool mo
      }
      if (endsWithDot && !names.empty() && !(archived && AppArchiveHasDirectory_nid_no_patch(HostPath(state, names)))) RequireHostDirectory(state, names);
      const bool directory = trailing && !names.empty();
@@ -270,7 +267,7 @@ index 21c5e363ce..38e566edf2 100644
      if (directory) RejectNonDirectory(resolved);
      return resolved;
  }
-@@ -854,12 +1010,12 @@ extern "C" void BlockPathAlias_nid_no_patch(const char* guestPrefix) {
+@@ -827,12 +983,12 @@ extern "C" void BlockPathAlias_nid_no_patch(const char* guestPrefix) {
      aliases.blocked.push_back(prefix);
  }
  
@@ -285,7 +282,7 @@ index 21c5e363ce..38e566edf2 100644
  }
  
  extern "C" std::filesystem::path ResolveDiskPath_nid_no_patch(const char* path) {
-@@ -870,6 +1026,13 @@ extern "C" std::filesystem::path ResolveArchivedPath_nid_no_patch(const char* pa
+@@ -843,6 +999,13 @@ extern "C" std::filesystem::path ResolveArchivedPath_nid_no_patch(const char* pa
      return ResolveLocked(path, module, true);
  }
  
@@ -610,5 +607,5 @@ index 150e2ac0f6..8a46bc1990 100644
  ### libkernel
  
 -- 
-2.55.0.windows.5
+2.43.0
 

@@ -59,18 +59,10 @@ namespace AstroHybrid.App.Services
 
         private static string MarkerPath(string runHybrid) => Path.Combine(runHybrid, "_PipelineCache", MarkerFile);
 
-        // Use the launcher's chosen executable, with the same fallback order as the batch file.
-        public static string? ExecutablePath(string runHybrid, IReadOnlyDictionary<string, string> variables)
+        public static string? ExecutablePath(string runHybrid)
         {
-            var chosen = EffectiveValue(variables, "ASTROHYBRID_EXE");
-            if (!string.IsNullOrEmpty(chosen))
-            {
-                var path = Path.Combine(runHybrid, chosen);
-                return File.Exists(path) ? path : null;
-            }
-            return new[] { "AstroBot-NonRT-SoftAssert.exe", "AstroBot-NonRT.exe", "AstroBot.exe" }
-                .Select(name => Path.Combine(runHybrid, name))
-                .FirstOrDefault(File.Exists);
+            var path = Path.Combine(runHybrid, "AstroBot.exe");
+            return File.Exists(path) ? path : null;
         }
 
         private static string? EffectiveValue(IReadOnlyDictionary<string, string> variables, string name) =>
@@ -84,10 +76,9 @@ namespace AstroHybrid.App.Services
             try
             {
                 if (EffectiveValue(variables, "ASTROHYBRID_SHADER_PREP") == "0" ||
-                    EffectiveValue(variables, "ASTROHYBRID_SHADER_LIST") == "0" ||
-                    EffectiveValue(variables, "ASTROHYBRID_SHADER_CACHE") == "0")
+                    EffectiveValue(variables, "ASTROHYBRID_SHADER_LIST") == "0")
                     return false;
-                if (ListSettings(runHybrid).Count == 0 || ExecutablePath(runHybrid, variables) == null) return false;
+                if (ListSettings(runHybrid).Count == 0 || ExecutablePath(runHybrid) == null) return false;
                 var marker = MarkerPath(runHybrid);
                 return !File.Exists(marker) || File.ReadAllText(marker).Trim() != Key(runHybrid, variables, launchEnvironment);
             }
@@ -115,7 +106,7 @@ namespace AstroHybrid.App.Services
             var list = new FileInfo(ListPath(runHybrid));
             var preset = new FileInfo(Path.Combine(runHybrid, "u59-preset.json"));
             string Stamp(FileInfo f) => f.Exists ? $"{f.Length}:{f.LastWriteTimeUtc.Ticks}" : "none";
-            var executable = ExecutablePath(runHybrid, variables);
+            var executable = ExecutablePath(runHybrid);
             var variant = executable == null ? "none" : $"{Path.GetFileName(executable)} {Stamp(new FileInfo(executable))}";
             var gpu = EffectiveValue(variables, "ANYPS5_GPU") ?? "auto";
             var hybrid = new FileInfo(HybridListPath(runHybrid));

@@ -52,7 +52,10 @@ public static class VulkanDevices
     [DllImport("libvulkan.so.1", CallingConvention = CallingConvention.Cdecl)]
     private static extern void vkGetPhysicalDeviceProperties(IntPtr device, IntPtr properties);
 
-    public sealed record Device(int Index, string Name, bool IsDiscrete);
+    public sealed record Device(int Index, string Name, string Kind)
+    {
+        public string Label => $"{Name} ({Kind})";
+    }
 
     /// <summary>
     /// Devices in the loader's enumeration order, which is the order Kyty uses
@@ -123,7 +126,14 @@ public static class VulkanDevices
                     // VkPhysicalDeviceProperties: deviceType at 16, deviceName at 20 (256 bytes).
                     var type = Marshal.ReadInt32(buffer, 16);
                     var name = Marshal.PtrToStringAnsi(IntPtr.Add(buffer, 20)) ?? $"Device {index}";
-                    result.Add(new Device(index, name.Trim(), type == 2));
+                    result.Add(new Device(index, name.Trim(), type switch
+                    {
+                        1 => "integrated",
+                        2 => "discrete",
+                        3 => "virtual",
+                        4 => "software",
+                        _ => "other",
+                    }));
                 }
             }
             finally

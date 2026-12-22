@@ -21,8 +21,6 @@ cmake -S "%SRC%" -B "%OUT%" -G Ninja ^
   -DCMAKE_C_COMPILER="%LLVM%/clang-cl.exe" -DCMAKE_CXX_COMPILER="%LLVM%/clang-cl.exe" ^
   -DCMAKE_LINKER="%LLVM%/lld-link.exe" -DCMAKE_AR="%LLVM%/llvm-lib.exe" ^
   -DKYTY_BUILD_LAUNCHER=OFF -DKYTY_EMULATOR_IPO=ON -DKYTY_CP_DIAGNOSTICS=OFF ^
-  -DKYTY_NGX_SDK_DIR=E:/AstroHybrid-Work/sdk/streamline-v2.14.16/external/ngx-sdk ^
-  -DKYTY_STREAMLINE_DIR=E:/AstroHybrid-Work/sdk/streamline-v2.14.16 ^
   -DKYTY_PGO_USE=C:/kyty-src19/tools/pgo/u59-int21-1.profdata ^
   -DKYTY_MARCH=x86-64-v3 -DKYTY_BUILD_ORIGIN=Source ^
   -DFETCHCONTENT_FULLY_DISCONNECTED=ON ^

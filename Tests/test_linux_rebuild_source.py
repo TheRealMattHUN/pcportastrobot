@@ -59,6 +59,28 @@ class RebuildSourceTests(unittest.TestCase):
                     launcher.cmd_setup(args)
                 invoke.assert_not_called()
 
+    def test_newer_package_replaces_staged_libraries_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            packaged = root / "anyps5-hybrid" / "core" / "libs" / "libs"
+            staged = root / "RunHybrid" / "libs"
+            for folder in (packaged, root / "kyty-gpu", staged):
+                folder.mkdir(parents=True)
+            for name in ("libkernel.prx", "libSceAgc.prx"):
+                (packaged / name).write_bytes(b"new library")
+            (root / "kyty-gpu" / "kyty_gpu.so").write_bytes(b"new renderer")
+            (staged / "libkernel.prx").write_bytes(b"old")
+            (staged / "kyty_gpu.so").write_bytes(b"old")
+            (staged / "libSceAgc.prx").symlink_to("kyty_gpu.so")
+            with patch.object(launcher, "BUILD", root):
+                launcher.refresh_runtime(root / "RunHybrid")
+                self.assertEqual((staged / "libkernel.prx").read_bytes(), b"new library")
+                self.assertTrue((staged / "libSceAgc.prx").is_symlink())
+                self.assertEqual((staged / "libSceAgc.prx").read_bytes(), b"new renderer")
+                with patch.object(launcher.shutil, "copy2") as copy:
+                    launcher.refresh_runtime(root / "RunHybrid")
+                    copy.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -37,22 +37,16 @@ env = os.environ.copy()
 env["PATH"] = str(compiler.parent) + os.pathsep + env["PATH"]
 subprocess.run([str(compiler), str(source), "-o", str(run / "AstroBot.exe")],
                env=env, check=True)
-for key in ("KYTY_DRAW_PREP_PRIORITY", "KYTY_DRAW_PREP_SPIN_US", "KYTY_DRAW_PREP_COLD_SPIN_US",
-            "ASTROHYBRID_DRAW_PREP_TUNING", "ASTROHYBRID_PRIORITY", "ASTROHYBRID_EXE",
-            "ASTROHYBRID_SKIP_INTRO"):
+for key in ("KYTY_DRAW_PREP_PRIORITY", "KYTY_DRAW_PREP_SPIN_US", "KYTY_DRAW_PREP_COLD_SPIN_US"):
     env.pop(key, None)
 cases = [
-    ("default", {}, ("2", "10", "5", "")),
-    ("explicit-off", {"ASTROHYBRID_DRAW_PREP_TUNING": "0"},
-     ("<unset>", "<unset>", "<unset>", "")),
-    ("enabled", {"ASTROHYBRID_DRAW_PREP_TUNING": "1"}, ("2", "10", "5", "")),
-    ("overrides", {"ASTROHYBRID_DRAW_PREP_TUNING": "1", "KYTY_DRAW_PREP_PRIORITY": "2",
-                   "KYTY_DRAW_PREP_SPIN_US": "25", "KYTY_DRAW_PREP_COLD_SPIN_US": "15"},
-     ("2", "25", "15", "")),
-    ("skip-intro", {"ASTROHYBRID_SKIP_INTRO": "1"}, ("2", "10", "5", "-skipIntro")),
+    ("default", {}, (), ("2", "10", "5", "")),
+    ("overrides", {"KYTY_DRAW_PREP_PRIORITY": "1", "KYTY_DRAW_PREP_SPIN_US": "25",
+                   "KYTY_DRAW_PREP_COLD_SPIN_US": "15"}, (), ("1", "25", "15", "")),
+    ("arguments", {}, ("-lvl", "worldmap"), ("2", "10", "5", "-lvl,worldmap")),
 ]
-for name, values, expected in cases:
-    result = subprocess.run(["cmd.exe", "/d", "/c", "Run-AstroHybrid.bat"],
+for name, values, arguments, expected in cases:
+    result = subprocess.run(["cmd.exe", "/d", "/c", "Run-AstroHybrid.bat", *arguments],
                             cwd=work, env=env | values, capture_output=True, text=True)
     assert result.returncode == 0, (name, result.stdout, result.stderr)
     text = (work / "Logs" / "hybrid-run.out.log").read_text()
@@ -61,4 +55,4 @@ for name, values, expected in cases:
     assert actual["process"] == "32768", (name, actual)
     print(name, "PASS", actual)
 shutil.rmtree(work, ignore_errors=True)
-print("5/5 launcher cases passed")
+print(f"{len(cases)}/{len(cases)} launcher cases passed")

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Management;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
@@ -57,7 +58,7 @@ namespace AstroHybrid.App.Services
 
             // Detect GPU: every adapter, not only the one that drives the desktop. On a laptop the
             // desktop adapter is usually the processor's integrated graphics, while the discrete
-            // card (RTX 4050) is a second adapter that never shows up in EnumDisplayDevices (#24).
+            // card is a second adapter that never shows up in EnumDisplayDevices (#24).
             try
             {
                 info.Gpus = DetectGpus();
@@ -120,8 +121,7 @@ namespace AstroHybrid.App.Services
             return info;
         }
 
-        // Every adapter Windows knows about, with integrated/discrete classified and the NVIDIA
-        // features resolved per card. Win32_VideoController lists adapters that are not connected to
+        // Every adapter Windows knows about, with integrated/discrete classified. Win32_VideoController lists adapters that are not connected to
         // a display, which is exactly the discrete card of a hybrid-graphics laptop.
         private static List<GpuAdapter> DetectGpus()
         {
@@ -146,7 +146,6 @@ namespace AstroHybrid.App.Services
                         Vendor = VendorOf(obj["AdapterCompatibility"]?.ToString(), pnp, name)
                     };
                     ClassifyGpu(gpu);
-                    ApplyFeatureSupport(gpu);
                     gpu.VramMb = VideoMemoryMb(pnp);
 
                     // Windows can list one card twice (two drivers bound to it); keep the first.
@@ -162,7 +161,6 @@ namespace AstroHybrid.App.Services
                 var gpu = new GpuAdapter { Name = primaryName, IsPrimaryDisplay = true };
                 gpu.Vendor = VendorOf("", "", primaryName);
                 ClassifyGpu(gpu);
-                ApplyFeatureSupport(gpu);
                 adapters.Add(gpu);
             }
 
@@ -294,40 +292,6 @@ namespace AstroHybrid.App.Services
             }
         }
 
-        internal static int NvidiaRtxSeries(string name)
-        {
-            const RegexOptions options = RegexOptions.IgnoreCase;
-            if (Regex.IsMatch(name, @"\bRTX\s+PRO\b|\bRTX\b.*\bBlackwell\b", options)) return 50;
-            if (Regex.IsMatch(name, @"\bRTX\b.*\bAda\b", options)) return 40;
-            if (Regex.IsMatch(name, @"\bRTX\s+A[1-6]\d{3}\b", options)) return 30;
-            if (Regex.IsMatch(name, @"\bQuadro\s+RTX\s+\d{4}\b", options)) return 20;
-            var match = Regex.Match(name, @"\bRTX\s*(20|30|40|50)\d{2}\b", options);
-            return match.Success ? int.Parse(match.Groups[1].Value) : 0;
-        }
-
-        private static void ApplyFeatureSupport(GpuAdapter gpu)
-        {
-            // Workstation RTX model numbers do not encode their architecture.
-            gpu.RtxSeries = NvidiaRtxSeries(gpu.Name);
-
-            if (gpu.RtxSeries >= 20)
-            {
-                gpu.SupportsDlss = true;
-                gpu.SupportsReflex = true;
-            }
-
-            // NVIDIA RTX 40 series and newer: Frame Generation
-            if (gpu.RtxSeries >= 40)
-            {
-                gpu.SupportsFrameGeneration = true;
-                gpu.MaxFrameGenMultiplier = gpu.RtxSeries >= 50 ? 4 : 2; // RTX 50 supports up to 4x
-            }
-
-            // Intel XeSS Super Resolution (Vulkan): every GPU with DP4a. XeSS frame generation and
-            // Xe Low Latency exist only for D3D12, so this Vulkan port has no Intel frame generation.
-            ApplyXessSupport(gpu);
-        }
-
         // PCI device IDs of Intel's discrete GPUs: DG1 (Iris Xe MAX, 0x4905-0x4909), Alchemist
         // (0x56xx) and Battlemage (0xE2xx). Everything else from Intel is the processor's graphics.
         internal static bool IsDiscreteIntel(string name, string pnp)
@@ -345,37 +309,6 @@ namespace AstroHybrid.App.Services
             if (Regex.IsMatch(n, @"Arc(?:\(TM\))?\s+A[3-7]\d{2}M?\b", RegexOptions.IgnoreCase)) return true;
             if (Regex.IsMatch(n, @"Arc(?:\(TM\))?\s+B[5-9]\d{2}\b", RegexOptions.IgnoreCase)) return true;
             return n.IndexOf("Iris Xe MAX", StringComparison.OrdinalIgnoreCase) >= 0;
-        }
-
-        // XeSS needs DP4a (shader model 6.4 class hardware). Older generations are left out so the
-        // launcher does not offer it there; the renderer falls back by itself in any case.
-        internal static void ApplyXessSupport(GpuAdapter gpu)
-        {
-            var n = gpu.Name.ToLowerInvariant();
-            switch (gpu.Vendor)
-            {
-                case "Intel":
-                    // Gen12 (Xe-LP) and newer: Iris Xe, UHD 7xx, "Intel Graphics" (Meteor Lake) and Arc.
-                    // Gen9/Gen11 (HD, UHD 6xx, Iris Plus/Pro) have no DP4a.
-                    bool gen9 = n.Contains("hd graphics") || Regex.IsMatch(n, @"uhd graphics\s*6\d{2}") ||
-                                n.Contains("iris(r) plus") || n.Contains("iris plus") || n.Contains("iris pro");
-                    gpu.SupportsXess = !gen9;
-                    // XMX: Arc cards, and Arc integrated graphics from Lunar Lake on (Xe2/Xe3: 1x0V,
-                    // B3xx). Meteor Lake's "Arc Graphics" (Xe-LPG) uses the DP4a path.
-                    gpu.XessXmx = gpu.IsDiscrete || Regex.IsMatch(n, @"arc(?:\(tm\))?\s+(?:b\d{3}|1\d0[vt])");
-                    break;
-                case "NVIDIA":
-                    // Pascal (GTX 10) and newer; Maxwell and Kepler (GTX 9xx/7xx, GT 7xx) have no DP4a.
-                    gpu.SupportsXess = !Regex.IsMatch(n, @"gtx\s*(?:[4-9]\d{2})\b") && !n.Contains("gt 7");
-                    break;
-                case "AMD":
-                    // RDNA and newer; the old Radeon R5/R7/R9 and HD series are GCN 1-3.
-                    gpu.SupportsXess = !Regex.IsMatch(n, @"radeon\s*(?:\(tm\)\s*)?(?:r[579]|hd)\b");
-                    break;
-                default:
-                    gpu.SupportsXess = false;
-                    break;
-            }
         }
 
         private static bool SameAdapter(string a, string b)
@@ -396,94 +329,25 @@ namespace AstroHybrid.App.Services
             return buffer.ToString();
         }
 
+        // The largest preset that fits the display, or the smallest one when none does.
         internal static int RecommendResolution(HardwareInfo pc)
         {
             if (pc.ScreenWidth <= 0 || pc.ScreenHeight <= 0)
-                return AppSettings.DefaultResolutionIndex;
+                return AppSettings.DefaultResolutionId;
 
-            double displayAspect = (double)pc.ScreenWidth / pc.ScreenHeight;
-            int maxAspect = displayAspect >= 3.2 ? 32 : displayAspect >= 2.1 ? 21 : 16;
-            int best = -1;
-            var presets = AppSettings.ResolutionPresets;
-            for (int index = 0; index < presets.Length; index++)
-            {
-                var preset = presets[index];
-                if (preset.AspectRatio > maxAspect || ResolutionExceedsDisplay(pc, index))
-                    continue;
-                if (best < 0) { best = index; continue; }
-                var current = presets[best];
-                if (preset.AspectRatio > current.AspectRatio ||
-                    (preset.AspectRatio == current.AspectRatio && preset.Width * preset.Height > current.Width * current.Height))
-                    best = index;
-            }
+            var best = AppSettings.ResolutionPresets.LastOrDefault(preset => !ResolutionExceedsDisplay(pc, preset))
+                       ?? AppSettings.ResolutionPresets[0];
 
-            // Keep the existing 960x540 option available on small displays, including when no
-            // preset fits. The UI warns about manual choices that still exceed the display.
-            if (best < 0)
-                best = Array.FindIndex(presets, preset => preset.Width == 960 && preset.Height == 540);
-
-            // 8 GB cards at 4K or 5K have hit ErrorOutOfDeviceMemory (#155, #161, #170).
+            // 8 GB cards at 4K have hit ErrorOutOfDeviceMemory (#155, #161, #170).
             int vramMb = pc.SelectedGpu?.VramMb ?? 0;
-            if (vramMb > 0 && vramMb < 11 * 1024)
-            {
-                if (best == 9) best = 3;
-                if (best == 8) best = 5;
-            }
+            if (best.Height == 2160 && vramMb > 0 && vramMb < 11 * 1024)
+                best = AppSettings.ResolutionPresets.First(preset => preset.Height == 1440);
 
-            return best;
+            return best.Id;
         }
 
-        internal static bool ResolutionExceedsDisplay(HardwareInfo? pc, int size)
-        {
-            var preset = AppSettings.ResolutionPresets[size];
-            return pc != null && pc.ScreenWidth > 0 && pc.ScreenHeight > 0 &&
-                (preset.Width > pc.ScreenWidth || preset.Height > pc.ScreenHeight);
-        }
-
-        internal static int RecommendUpscaler(HardwareInfo pc, int size, bool xessInstalled)
-        {
-            if (pc.RtxSeries >= 20)
-            {
-                if (size < 0 || size >= AppSettings.ResolutionPresets.Length)
-                    size = AppSettings.DefaultResolutionIndex;
-                var resolution = AppSettings.ResolutionPresets[size];
-                var gpu = pc.SelectedGpu;
-
-                // One Sky Garden comparison on v1.2.30 favored the game's own upscaling
-                // over DLSS Balanced on a desktop RTX 2080 SUPER at 1920x1080.
-                if (resolution.Width == 1920 && resolution.Height == 1080 && gpu != null && gpu.Vendor == "NVIDIA" &&
-                    (Regex.IsMatch(gpu.PnpDeviceId, @"^PCI\\VEN_10DE&DEV_1E81(?:[&\\]|$)", RegexOptions.IgnoreCase) ||
-                     (gpu.PnpDeviceId.Length == 0 && string.Equals(gpu.Name, "NVIDIA GeForce RTX 2080 SUPER", StringComparison.OrdinalIgnoreCase))))
-                    return 0;
-
-                return 1;
-            }
-
-            // Intel Arc and Iris Xe use XeSS, with XMX acceleration where the GPU has it.
-            return xessInstalled && pc.GpuVendor == "Intel" && pc.SupportsXess ? 3 : 0;
-        }
-
-        public string GetBestSettingsSummary(HardwareInfo info)
-        {
-            var parts = new System.Collections.Generic.List<string>();
-
-            parts.Add($"{info.GpuName}");
-            parts.Add($"{info.CpuName} ({info.CpuThreads} threads)");
-            parts.Add($"{info.RamGb} GB RAM");
-            parts.Add($"{info.ScreenWidth}x{info.ScreenHeight} @ {info.RefreshRate} Hz");
-
-            if (info.RtxSeries >= 50)
-                parts.Add("DLSS + Multi Frame Gen (up to 4x) + Reflex");
-            else if (info.RtxSeries >= 40)
-                parts.Add("DLSS + Frame Gen (2x) + Reflex");
-            else if (info.RtxSeries >= 20)
-                parts.Add("DLSS + Reflex (no Frame Gen)");
-            else if (info.GpuVendor == "Intel" && info.SupportsXess)
-                parts.Add(info.XessXmx ? "Intel XeSS (XMX)" : "Intel XeSS");
-            else
-                parts.Add("Game's own upscaling (no NVIDIA features)");
-
-            return string.Join(", ", parts);
-        }
+        internal static bool ResolutionExceedsDisplay(HardwareInfo? pc, ResolutionPreset preset) =>
+            pc != null && pc.ScreenWidth > 0 && pc.ScreenHeight > 0 &&
+            (preset.Width > pc.ScreenWidth || preset.Height > pc.ScreenHeight);
     }
 }

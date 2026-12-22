@@ -1,0 +1,10 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="AstroHybrid.App.Avalonia.Views.LogBox">
+  <Border CornerRadius="10" Background="#FF0F1219" BorderBrush="#FF232A38" BorderThickness="1" Padding="12,8,4,4">
+    <ScrollViewer x:Name="Scroller" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+      <SelectableTextBlock x:Name="Lines" FontFamily="{StaticResource MonoFont}" FontSize="11" LineHeight="14"
+                           Foreground="{StaticResource TextPrimaryBrush}" SelectionBrush="#661F6FFF" />
+    </ScrollViewer>
+  </Border>
+</UserControl>

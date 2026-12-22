@@ -25,7 +25,7 @@ try {
         Write-Host "Kyty source verified: $KytyPinnedTag + $($inputs.patchCount) patches (tree $($inputs.sourceTree))"
     } else {
         $record = Complete-KytyBuildRecord $OutDir
-        Write-Host "Kyty build record written: $(Join-Path $OutDir $KytyBuildRecordName) ($($record.runtimeId), $($record.dllSha256))"
+        Write-Host "Kyty build record written: $(Join-Path $OutDir $KytyBuildRecordName) ($($record.dllSha256))"
     }
     Assert-ScratchDirectory $TmpDir
     if (Test-Path -LiteralPath $TmpDir) { Remove-Item -LiteralPath $TmpDir -Recurse -Force }

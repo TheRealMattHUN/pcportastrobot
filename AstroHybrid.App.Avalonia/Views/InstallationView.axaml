@@ -1,100 +1,91 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="using:AstroHybrid.App.Avalonia.Views"
              x:Class="AstroHybrid.App.Avalonia.Views.InstallationView">
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <StackPanel Margin="0,0,0,20">
-
-      <!-- Not installed: the setup route comes first, never behind empty cards. -->
-      <Border x:Name="EmptyStateCard" Classes="card" IsVisible="False">
+      <Border Classes="card">
         <StackPanel>
-          <TextBlock Text="Installation Status" Classes="section" Margin="0,0,0,10" />
-          <TextBlock Classes="body" TextWrapping="Wrap"
-                     Text="No hybrid runtime yet. Setup reads your own Astro Bot dump and builds Build/RunHybrid; it never modifies the dump." />
-          <Button Theme="{StaticResource PrimaryButton}" Content="Set Up" MinWidth="140"
-                  HorizontalAlignment="Left" Margin="0,16,0,0" Click="RunSetup" />
-        </StackPanel>
-      </Border>
-
-      <!-- Status -->
-      <Border x:Name="StatusCard" Classes="card">
-        <StackPanel>
-          <TextBlock Text="Installation Status" Classes="section" Margin="0,0,0,10" />
-          <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="8">
-            <TextBlock Grid.Row="0" Grid.Column="0" Text="Status:" Classes="label" />
-            <TextBlock Grid.Row="0" Grid.Column="1" x:Name="StatusValue" Classes="body" FontWeight="SemiBold" />
-
-            <TextBlock Grid.Row="1" Grid.Column="0" Text="Install Path:" Classes="label" />
+          <TextBlock Text="Installation Status" Classes="display section" />
+          <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" Margin="0,10,0,0">
+            <TextBlock Text="Status:" Classes="muted" />
+            <TextBlock Grid.Column="1" x:Name="StatusValue" Classes="body" FontWeight="SemiBold" />
+            <TextBlock Grid.Row="1" Text="Install Path:" Classes="muted" />
             <TextBlock Grid.Row="1" Grid.Column="1" x:Name="InstallPathValue" Classes="body" TextWrapping="Wrap" />
-
-            <TextBlock Grid.Row="2" Grid.Column="0" Text="Game Dump:" Classes="label" />
+            <TextBlock Grid.Row="2" Text="Game Dump:" Classes="muted" />
             <TextBlock Grid.Row="2" Grid.Column="1" x:Name="DumpValue" Classes="body" TextWrapping="Wrap" />
-
-            <TextBlock Grid.Row="3" Grid.Column="0" Text="Game Version:" Classes="label" />
+            <TextBlock Grid.Row="3" Text="Game Version:" Classes="muted" />
             <TextBlock Grid.Row="3" Grid.Column="1" x:Name="VersionValue" Classes="body" />
-
-            <TextBlock Grid.Row="4" Grid.Column="0" Text="Title ID:" Classes="label" />
+            <TextBlock Grid.Row="4" Text="Title ID:" Classes="muted" />
             <TextBlock Grid.Row="4" Grid.Column="1" x:Name="TitleIdValue" Classes="body" />
-
-            <TextBlock Grid.Row="5" Grid.Column="0" Text="Installed:" Classes="label" />
+            <TextBlock Grid.Row="5" Text="Installed:" Classes="muted" />
             <TextBlock Grid.Row="5" Grid.Column="1" x:Name="InstalledValue" Classes="body" />
           </Grid>
         </StackPanel>
       </Border>
 
-      <!-- Size -->
-      <Border x:Name="SizeCard" Classes="card">
+      <Border Classes="card">
         <StackPanel>
-          <TextBlock Text="Installation Size" Classes="section" Margin="0,0,0,10" />
-          <TextBlock x:Name="SizeValue" Classes="body" FontSize="24" FontWeight="Bold"
-                     Foreground="{DynamicResource PrimaryLightBrush}" Text="—" />
+          <TextBlock Text="Installation Size" Classes="display section" />
+          <TextBlock x:Name="SizeValue" FontSize="24" LineHeight="32" FontWeight="Bold" Foreground="{StaticResource PrimaryBrush}"
+                     Margin="0,10,0,0" />
         </StackPanel>
       </Border>
 
-      <!-- Tool versions -->
-      <Border x:Name="ToolsCard" Classes="card">
+      <Border Classes="card">
         <StackPanel>
-          <TextBlock Text="Tool Versions" Classes="section" Margin="0,0,0,10" />
-          <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto" RowSpacing="8">
-            <TextBlock Grid.Row="0" Grid.Column="0" Text="AnyPS5:" Classes="label" />
-            <TextBlock Grid.Row="0" Grid.Column="1" x:Name="AnyPs5Value" Classes="body" />
-            <TextBlock Grid.Row="1" Grid.Column="0" Text="Kyty GPU:" Classes="label" />
+          <TextBlock Text="Tool Versions" Classes="display section" />
+          <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto" Margin="0,10,0,0">
+            <TextBlock Text="AnyPS5:" Classes="muted" />
+            <TextBlock Grid.Column="1" x:Name="AnyPs5Value" Classes="body" />
+            <TextBlock Grid.Row="1" Text="Kyty GPU:" Classes="muted" />
             <TextBlock Grid.Row="1" Grid.Column="1" x:Name="KytyValue" Classes="body" />
           </Grid>
         </StackPanel>
       </Border>
 
-      <!-- Actions -->
       <Border Classes="card">
         <StackPanel>
-          <TextBlock Text="Actions" Classes="section" Margin="0,0,0,10" />
-          <StackPanel Orientation="Horizontal" Spacing="10">
-            <Button Content="Repair Installation" Click="RunSetup"
-                    ToolTip.Tip="Re-runs the setup against the current dump." />
-            <Button Content="Rebuild Installation" Click="RunSetup" />
-            <Button Content="Change Location" Click="RunSetup"
-                    ToolTip.Tip="Opens setup, where the game dump folder can be changed. The runtime always lives in Build/RunHybrid." />
-          </StackPanel>
-          <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,10,0,0">
-            <Button Theme="{StaticResource TextButton}" Content="Open Install Folder" Click="OpenInstallFolder" />
-            <Button Theme="{StaticResource TextButton}" Content="Open Log Folder" Click="OpenLogFolder" />
-          </StackPanel>
+          <TextBlock Text="Actions" Classes="display section" />
+          <WrapPanel Margin="0,10,0,0">
+            <Button Content="Repair Installation" Theme="{StaticResource SecondaryButton}" Margin="0,0,10,8" Click="RunSetup" />
+            <Button Content="Rebuild Installation" Theme="{StaticResource SecondaryButton}" Margin="0,0,10,8" Click="RunSetup" />
+            <Button Content="Change Location" Theme="{StaticResource SecondaryButton}" Margin="0,0,0,8" Click="RunSetup"
+                    ToolTip.Tip="Opens setup, where you can pick another game dump folder. The game is always installed in Build/RunHybrid." />
+          </WrapPanel>
+          <WrapPanel Margin="0,6,0,0">
+            <Button Content="Open Install Folder" Theme="{StaticResource TextButton}" Margin="0,0,10,4" Click="OpenInstallFolder" />
+            <Button Content="Open Log Folder" Theme="{StaticResource TextButton}" Margin="0,0,10,4" Click="OpenLogFolder" />
+            <Button Content="Export Support Logs" Theme="{StaticResource TextButton}" Margin="0,0,0,4" Click="ExportSupportLogs" />
+          </WrapPanel>
         </StackPanel>
       </Border>
 
-      <!-- Danger zone -->
-      <Border Classes="dangerCard">
+      <!-- Linux only: the game writes its log to the launcher, not to a file. -->
+      <Border Classes="card">
         <StackPanel>
-          <TextBlock Text="⚠ Danger Zone" Classes="section" Margin="0,0,0,10"
-                     Foreground="{DynamicResource ErrorBrush}" />
-          <TextBlock Classes="muted" Margin="0,0,0,10"
-                     Text="These actions are irreversible. Your original game dump will NOT be deleted." />
-          <StackPanel Orientation="Horizontal" Spacing="10">
-            <Button Content="Run Setup Again" Click="RunSetup" />
-            <Button x:Name="RemoveButton" Content="Remove Runtime" Click="RemoveRuntime"
-                    Background="{DynamicResource DangerSurfaceBrush}"
-                    BorderBrush="{DynamicResource DangerBorderBrush}"
-                    Foreground="{DynamicResource WarningBrush}" />
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="Game Output" Classes="display section" />
+            <Button Grid.Column="1" Theme="{StaticResource TextButton}" Content="Clear" VerticalAlignment="Center" Click="ClearGameOutput" />
+          </Grid>
+          <views:LogBox x:Name="GameOutputBox" Height="180" Margin="0,10,0,0" />
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card" BorderBrush="#AAEF4444" Margin="0">
+        <StackPanel>
+          <StackPanel Orientation="Horizontal">
+            <Path Data="{StaticResource IconWarning}" Classes="icon" Stroke="{StaticResource ErrorBrush}" StrokeThickness="1.5"
+                  Width="14.5" Margin="3,-2,8,14" />
+            <TextBlock Text="Danger Zone" Classes="display section" Foreground="{StaticResource ErrorBrush}" />
           </StackPanel>
+          <TextBlock Classes="muted" Margin="0,10,0,12" TextWrapping="Wrap"
+                     Text="These actions are irreversible. Your original game dump will NOT be deleted." />
+          <WrapPanel>
+            <Button Content="Run Setup Again" Theme="{StaticResource DangerButton}" Margin="0,0,10,6" Click="RunSetup" />
+            <Button x:Name="UninstallButton" Theme="{StaticResource DangerButton}" Margin="0,0,0,6" Click="Uninstall"
+                    ToolTip.Tip="Removes everything in Build/RunHybrid except your saves." />
+          </WrapPanel>
         </StackPanel>
       </Border>
     </StackPanel>

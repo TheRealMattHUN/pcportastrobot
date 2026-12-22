@@ -99,7 +99,7 @@ PipeWire can restore the game's stream into a desktop filter sink such as JamesD
 surround chain. Those filters add latency and make the audio sound late even when the game's own
 audio queue is small (the AudioOut2 trace shows about 53 ms unread in the tested build).
 
-`astrohybrid.py run --direct-audio` (and the GUI's Graphics page, which enables it by default) starts
+`astrohybrid.py run --direct-audio` (and the GUI's Advanced page, which enables it by default) starts
 `Tools/linux/route-audio.py`. That helper waits for the game's PipeWire client, disconnects it from
 the filter sink and links `AstroBot:output_FL/FR` directly to the default sink. Pass
 `--audio-sink <name>` (or fill the sink field in the GUI) to select a specific sink. The helper is a
@@ -112,88 +112,16 @@ pactl list short sink-inputs
 pw-link -l | grep -A2 AstroBot
 ```
 
-`ASTROHYBRID_FPS_LOG=1` prints the window's per-second `frame=… fps=…` line to stderr, which is useful
-for finding frame-rate drops in a long run.
+## Launcher
 
-## FSR upscaling (optional, off by default)
+`AstroHybrid.App.Avalonia` is the Linux launcher. It has the resolution, fullscreen, graphics card, language and audio
+settings, and the wireless speaker and haptics switches for a DualSense connected over Bluetooth. Its settings are in
+`~/.config/astrohybrid/settings.json`.
 
-Two upscalers are available, both opt-in. They are alternatives: pick one.
+`astrohybrid.py run` holds the defaults the game always needs. A variable that is already set in your environment, or
+passed with `--env NAME VALUE`, takes precedence.
 
-| Option | Switch | State |
-|---|---|---|
-| FSR 4.1.2 | `ASTROHYBRID_FSR=fsr4` (or legacy `ASTROHYBRID_FSR4=1`) | works; verified in game |
-| FSR 3.1 | `ASTROHYBRID_FSR=fsr3` | works; verified in game |
-
-FSR 3.1 is the lighter option: plain fp32 compute, no cooperative-matrix or
-float8 requirements, so it runs on devices FSR 4.1.2 excludes. Build it with
-`FSR3_SDK_DIR=... DXC=... Tools/fsr3/build.sh`, which compiles all 64 shader
-permutations per pass and stages `Build/fsr3/libamd_fidelityfx_fsr3_vk.so`.
-The launcher exposes both under **Graphics -> Upscaling** when they are staged.
-
-### FSR 3.1 frame generation (not working)
-
-The provider builds, both contexts are created, the swapchain is wrapped, and the
-runtime presents through it without fault: a 45 s run presented ~3000 frames, and
-the rate line reports `fg_presented` next to the rendered frame number.
-
-Nothing is generated. Reading AMD's swapchain shows why: generation is driven by
-`frameGenerationCallback` in `ffxConfigureDescFrameGeneration`, and with no
-callback (or registered command list) `runInterpolation` is false, so the wrapper
-presents 1:1 above.
-
-What is already established, so it is not re-derived:
-
-- `ffxDispatch` returns 0 for prepare, optical flow and frame interpolation.
-- The interpolation runs on the **game queue** (`presentInfo.interpolationQueue =
-  presentInfo.gameQueue`), so the graphics/compute family split is not a problem
-  for the images handed in.
-- The pipeline capability `ComputeDerivativeGroupLinearKHR` needs the matching
-  device feature, not just the extension; it is now enabled when an FSR provider
-  is selected.
-- The three dispatch resources must carry their `VkImageLayout` in
-  `FfxApiResource::state`, not 0.
-
-A generation callback has been implemented but never exercised: running it can
-hang the GPU, which resets the desktop on this machine, so it stays off until it
-is tested somewhere that can tolerate that.
-
-## FSR 4.1.2 details
-
-The Linux port can replace the game's final temporal upscale with FSR 4.1.2 on
-RADV. It is opt-in and off by default.
-
-- Build the GPL-3.0-only provider from the custom FidelityFX SDK:
-  `FSR4_SDK_DIR=/path/to/FidelityFX-SDK-2.4.0-custom Tools/fsr4/build.sh`.
-  Outputs `Build/fsr4` (provider `.so`s plus assets extracted from the user's
-  signed AMD DLL; nothing under `Build/` is committed).
-- FSR requires a Kyty build with the
-  [optional Linux FSR hook](../Source/kyty-hybrid-linux/optional/0004-feat-linux-opt-in-FSR-4-1-2-upscale.patch).
-  The default Linux build applies the patches in the parent directory. Use the source checkout for the provider build scripts.
-- Enable it in the launcher (**Graphics → Upscaling → FSR 4.1.2 - FidelityFX
-  (experimental)**) or with `ASTROHYBRID_FSR4=1 Tools/linux/run.sh run --hybrid`.
-  The launcher checks for both `libamd_fidelityfx_loader_vk.so` and
-  `libamd_fidelityfx_upscaler_vk.so` under `Build/RunHybrid/fsr4`. The provider
-  checks GPU support and loads its assets when the game runs.
-- `ASTROHYBRID_FSR4_TARGET=1` asks the hook to clamp the game's dynamic scene
-  targets to 1920x1080. Measured on 2026-11-14: the title and menus clamp, but
-  gameplay floors at 2432, so FSR 4 runs at the game's own 1.15–1.58x sizes. The
-  launcher does not set it; forcing 1080 needs a deeper pass on the resolution
-  controller (see `Source/fsr4/README.md`).
-- Other switches: `ASTROHYBRID_FSR4_MV_SIGN`, `_PRE_EXPOSURE`, `_NEAR`/`_FAR`,
-  `_SHARPEN`, `_PASSLOG`, `_ALLOW_1TO1` (see `Source/fsr4/README.md`).
-- Tested on the RX 9070 XT: stable images; Crash Site 60 s samples around
-  53 FPS mean (56 median), roughly neutral against the game's own upscale because
-  the scene is partly CPU-bound. The launcher option stays off by default.
-
-## What is not in the Linux build
-
-- NVIDIA DLSS Super Resolution, DLSS Frame Generation and Reflex. Those are
-  Windows/NVIDIA runtime features; the Linux build uses the game's own temporal
-  upscale by default, with the optional FSR 4.1.2 mode above.
-- The WPF launcher. `AstroHybrid.App` stays the Windows app; the Linux launcher
-  is `AstroHybrid.App.Avalonia`.
-- The Windows-only game byte patches (fixed 1080p etc.) can be applied later
-  through the relinker's `--patches` option.
+"Uninstall AstroHybrid" on the Installation page keeps your saves in `Build/RunHybrid/_sd_mem`.
 
 ## Troubleshooting
 

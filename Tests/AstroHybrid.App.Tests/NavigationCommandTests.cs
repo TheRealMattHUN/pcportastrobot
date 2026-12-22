@@ -11,7 +11,7 @@ namespace AstroHybrid.App.Tests
         [InlineData("Home",LauncherPage.Home)]
         public void XamlStringParameterActuallyNavigates(string parameter,LauncherPage expected)
         {
-            var page=LauncherPage.Trophies;
+            var page=LauncherPage.ControllerSettings;
             var command=new RelayCommand<LauncherPage>(value=>page=value);
             Assert.True(command.CanExecute(parameter));
             command.Execute(parameter);

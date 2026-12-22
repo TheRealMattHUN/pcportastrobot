@@ -1,58 +1,31 @@
 using System;
 using System.Collections.Concurrent;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
 using AstroHybrid.App.Avalonia.Services;
-using AstroHybrid.Tests;
 
-if (new AppSettings().PresentFilter != "bilinear" ||
-    AstroHybrid.App.Models.PresentationOptions.Filter("area") != "area" ||
-    AstroHybrid.App.Models.PresentationOptions.Filter("box") != "box" ||
-    AstroHybrid.App.Models.PresentationOptions.Filter("invalid") != "bilinear")
-    throw new Exception("Presentation filter did not preserve safe defaults and supported options");
-
-foreach (bool fullscreen in new[] { false, true })
-{
-    var display = Backend.DisplayArguments(new AppSettings { Width = 3440, Height = 1440, Fullscreen = fullscreen });
-    if (!display.SequenceEqual(new[]
-        {
-            "--env", "KYTY_GPU_WIDTH", "3440",
-            "--env", "KYTY_GPU_HEIGHT", "1440",
-            "--env", "KYTY_GPU_FULLSCREEN", fullscreen ? "1" : "0",
-        }))
-        throw new Exception("Incorrect display arguments");
-}
+CheckRunArguments();
+CheckFullVersionSettings();
+CheckDualSenseDetection();
+DisplaySizeTests.Check();
 if (!OperatingSystem.IsLinux())
 {
-    Console.WriteLine("Display argument checks passed. Process lifecycle checks require Linux.");
+    Console.WriteLine("Settings and argument checks passed. Process lifecycle checks require Linux.");
     return;
 }
 var root = Directory.CreateTempSubdirectory("astrohybrid-backend-test-").FullName;
 try
 {
-    DisplaySizeTests.Check();
     var scripts = Path.Combine(root, "Tools", "linux");
     Directory.CreateDirectory(scripts);
     var backend = new Backend(root);
-    if (!backend.TryBeginBuildChange() || backend.TryBeginBuildChange()) throw new Exception("Build change gate is not exclusive");
-    backend.StartGame(new AppSettings { GamePath = root });
-    if (backend.GameRunning || !backend.StatusMessage.Contains("build installation")) throw new Exception("Game launch was not blocked during build replacement");
-    backend.EndBuildChange();
-    if (backend.BuildChangeInProgress) throw new Exception("Build change gate was not released");
     Directory.CreateDirectory(Path.Combine(backend.HybridDirectory, "libs"));
     foreach (var name in new[] { "AstroBot", "libs/kyty_gpu.so", "libs/libAstroHybridHost.prx" })
         File.WriteAllText(Path.Combine(backend.HybridDirectory, name), "");
-    var settings = new AppSettings { GamePath = root, DirectAudio = false, DsSpeakerVolume = 35, Fixed1080p = true, WindowSize = 3, ControlCentreButton = "touchpad", PresentFilter = "area" };
-    backend.StartGame(settings);
-    if (backend.GameRunning || !backend.StatusMessage.Contains("does not support Fixed 1080p"))
-        throw new Exception("An unsupported game executable should report the fixed resolution mismatch");
-
-    var (original, patched) = RenderResolutionFixture.Create();
-    var originalFile = Path.Combine(backend.HybridDirectory, "AstroBot");
-    File.WriteAllBytes(originalFile, original);
-    var originalMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
-    File.SetUnixFileMode(originalFile, originalMode);
+    var settings = new AppSettings { GamePath = root, DirectAudio = false };
     File.WriteAllText(backend.Script, """
 import sys
 import threading
@@ -62,17 +35,6 @@ def emit(stream, prefix):
         print(f"{prefix}{n}", file=stream, flush=True)
 
 if sys.argv[1] == "run":
-    assert sys.argv[sys.argv.index("ASTROHYBRID_PRESENT_FILTER") + 1] == "area"
-    assert sys.argv[sys.argv.index("KYTY_GPU_FULLSCREEN") + 1] == "0"
-    assert sys.argv[sys.argv.index("--exe") + 1] == "AstroBot-Fixed1080p"
-    i = sys.argv.index("ASTROHYBRID_DS_SPEAKER_VOLUME")
-    assert sys.argv[i+1] == "35"
-    assert sys.argv[sys.argv.index("KYTY_GPU_WIDTH")+1] == "1920"
-    assert sys.argv[sys.argv.index("KYTY_GPU_WINDOW_WIDTH")+1] == "1280"
-    assert sys.argv[sys.argv.index("KYTY_GPU_WINDOW_HEIGHT")+1] == "720"
-    assert sys.argv[sys.argv.index("APS5_PAD_TRIGGER_STATE")+1] == "1"
-    assert sys.argv[sys.argv.index("ASTROHYBRID_PAD_MOTION")+1] == "1"
-    assert sys.argv[sys.argv.index("ASTROHYBRID_CONTROL_CENTRE_BUTTON")+1] == "touchpad"
     print("final stdout", flush=True)
     print("final stderr", file=sys.stderr, flush=True)
     sys.exit(17)
@@ -95,22 +57,129 @@ b.join()
     };
     backend.StartGame(settings);
     await exited.Task.WaitAsync(TimeSpan.FromSeconds(10));
-    if (backend.GameRunning || backend.StatusMessage != "Game exited (code 17)")
-        throw new Exception("Incorrect game exit state: " + backend.StatusMessage);
-    if (!states.SequenceEqual(new[] { true, false }))
-        throw new Exception("Invalid game state transition");
-    if (!output.Contains("final stdout") || !output.Contains("final stderr"))
-        throw new Exception("Final process output was lost");
-    string destination = Path.Combine(backend.HybridDirectory, "AstroBot-Fixed1080p");
-    if (!File.ReadAllBytes(destination).SequenceEqual(patched) || File.GetUnixFileMode(destination) != originalMode ||
-        !File.ReadAllBytes(originalFile).SequenceEqual(original))
-        throw new Exception("The generated executable or its file permissions are incorrect");
+    Require(!backend.GameRunning && backend.StatusMessage == "Game exited (code 17)",
+        "Incorrect game exit state: " + backend.StatusMessage);
+    Require(states.SequenceEqual(new[] { true, false }), "Invalid game state transition");
+    Require(output.Contains("final stdout") && output.Contains("final stderr"), "Final process output was lost");
+    CheckSupportLogs(backend);
 
     var result = await backend.CheckAsync(root).WaitAsync(TimeSpan.FromSeconds(10));
     var lines = result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-    if (!result.Success || lines.Length != 4000 || lines.Distinct().Count() != 4000)
-        throw new Exception("Concurrent setup output was lost or corrupted");
-    FsrProviderTests.Run();
+    Require(result.Success && lines.Length == 4000 && lines.Distinct().Count() == 4000,
+        "Concurrent setup output was lost or corrupted");
+
+    CheckRemoveRuntime(backend, root);
     Console.WriteLine("Linux backend regression checks passed.");
 }
 finally { Directory.Delete(root, true); }
+
+static void CheckRunArguments()
+{
+    var defaults = Backend.RunArguments(new AppSettings());
+    Require(defaults.SequenceEqual(new[]
+    {
+        "run", "--hybrid", "--direct-audio",
+        "--env", "KYTY_GPU_WIDTH", "1920",
+        "--env", "KYTY_GPU_HEIGHT", "1080",
+        "--env", "KYTY_GPU_FULLSCREEN", "0",
+        "--env", "ASTROHYBRID_DS_WIRELESS_SPEAKER", "0",
+        "--env", "ASTROHYBRID_DS_WIRELESS_HAPTICS", "0",
+    }), "Incorrect default launch arguments: " + string.Join(' ', defaults));
+
+    var chosen = Backend.RunArguments(new AppSettings
+    {
+        Width = 2560, Height = 1440, Fullscreen = true, GpuIndex = 1, Language = 0, AudioSink = " sink ",
+        DsWirelessSpeaker = true, DsWirelessHaptics = true,
+    });
+    Require(chosen.SequenceEqual(new[]
+    {
+        "run", "--hybrid", "--direct-audio", "--audio-sink", "sink",
+        "--env", "KYTY_GPU_WIDTH", "2560",
+        "--env", "KYTY_GPU_HEIGHT", "1440",
+        "--env", "KYTY_GPU_FULLSCREEN", "1",
+        "--env", "ASTROHYBRID_DS_WIRELESS_SPEAKER", "1",
+        "--env", "ASTROHYBRID_DS_WIRELESS_HAPTICS", "1",
+        "--env", "KYTY_GPU_INDEX", "1",
+        "--env", "ANYPS5_LANGUAGE", "0",
+    }), "The chosen settings did not reach the game: " + string.Join(' ', chosen));
+}
+
+static void CheckFullVersionSettings()
+{
+    var settings = JsonSerializer.Deserialize<AppSettings>("""
+        { "GamePath": "/dump", "Width": 3440, "Height": 1440, "FpsLimit": 30, "Ultrawide": true, "Fsr": "fsr4",
+          "ExtraEnv": "A=1", "CheatNoClip": 1, "TrophyNotificationPosition": "top", "DsWirelessHaptics": true }
+        """)!;
+    settings.NormalizeResolution();
+    Require(settings is { GamePath: "/dump", Width: 2560, Height: 1440, DsWirelessHaptics: true },
+        "A settings file from the full version did not load");
+
+    var custom = new AppSettings { Width = 3840, Height = 2160 };
+    custom.NormalizeResolution();
+    Require(custom is { Width: 3840, Height: 2160 }, "A saved 16:9 size was changed");
+}
+
+static void CheckDualSenseDetection()
+{
+    var pads = Backend.FindDualSensePads("""
+        I: Bus=0005 Vendor=054c Product=0ce6 Version=8100
+        N: Name="DualSense Wireless Controller"
+        P: Phys=aa:bb
+        H: Handlers=event20 js0
+        B: EV=20000b
+
+        I: Bus=0005 Vendor=054c Product=0ce6 Version=8100
+        N: Name="DualSense Wireless Controller Touchpad"
+        P: Phys=aa:bb
+        H: Handlers=mouse2 event22
+
+        I: Bus=0003 Vendor=054c Product=0df2 Version=8111
+        N: Name="Sony Interactive Entertainment DualSense Edge Wireless Controller"
+        H: Handlers=event25 js1
+
+        I: Bus=0003 Vendor=045e Product=028e Version=0114
+        N: Name="Microsoft X-Box 360 pad"
+        H: Handlers=event30 js2
+
+        """.ReplaceLineEndings("\n"));
+    Require(pads.SequenceEqual(new[]
+    {
+        new GamePadInfo("DualSense Wireless Controller", "DualSense"),
+        new GamePadInfo("Sony Interactive Entertainment DualSense Edge Wireless Controller", "DualSense Edge"),
+    }), "Incorrect DualSense detection: " + string.Join(", ", pads));
+}
+
+static void CheckSupportLogs(Backend backend)
+{
+    Directory.CreateDirectory(backend.LogDirectory);
+    File.WriteAllText(Path.Combine(backend.LogDirectory, "setup.log"), "log");
+    using var archive = ZipFile.OpenRead(backend.ExportSupportLogs());
+    Require(archive.GetEntry("setup.log") is not null, "The log is missing from the support zip");
+    using var reader = new StreamReader(archive.GetEntry("game-output.txt")!.Open());
+    var exported = reader.ReadToEnd();
+    Require(exported.Contains("final stdout") && exported.Contains("final stderr"), "The game output is missing from the support zip");
+    backend.ClearGameOutput();
+    Require(backend.GameOutputText == "", "Clear kept the game output");
+}
+
+static void CheckRemoveRuntime(Backend backend, string root)
+{
+    var dumpFile = Path.Combine(root, "dump", "eboot.bin");
+    var save = Path.Combine(backend.HybridDirectory, "_sd_mem", "slot0.bin");
+    foreach (var file in new[] { dumpFile, save })
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, "keep");
+    }
+    Directory.CreateSymbolicLink(Path.Combine(backend.HybridDirectory, "app0"), Path.GetDirectoryName(dumpFile)!);
+
+    Require(backend.RemoveRuntime(), backend.StatusMessage);
+    Require(File.Exists(save), "Removing the runtime deleted the saves");
+    Require(File.Exists(dumpFile), "Removing the runtime reached into the game dump");
+    Require(Directory.GetFileSystemEntries(backend.HybridDirectory).Length == 1, "The runtime was not removed");
+}
+
+static void Require(bool condition, string message)
+{
+    if (!condition) throw new Exception(message);
+}

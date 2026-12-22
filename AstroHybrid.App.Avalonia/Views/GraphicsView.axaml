@@ -3,147 +3,52 @@
              x:Class="AstroHybrid.App.Avalonia.Views.GraphicsView">
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <StackPanel Margin="0,0,0,20">
-
-      <!-- Display -->
       <Border Classes="card">
         <StackPanel>
-          <TextBlock Text="Display" Classes="section" Margin="0,0,0,10" />
-
-          <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto"
-                RowSpacing="10">
-            <TextBlock Grid.Row="0" Grid.Column="0" Text="Display resolution" Classes="body"
-                       VerticalAlignment="Center" />
-            <ComboBox Grid.Row="0" Grid.Column="1" x:Name="ResolutionBox" Width="300"
-                      HorizontalAlignment="Left" SelectionChanged="OnCommitted" />
-
-            <CheckBox Grid.Row="1" Grid.Column="1" x:Name="FullscreenBox"
-                      Content="Start in borderless fullscreen" IsCheckedChanged="OnCheckCommitted" />
-
-            <TextBlock Grid.Row="2" Grid.Column="0" Text="Window size" Classes="body"
-                       VerticalAlignment="Center" />
-            <ComboBox Grid.Row="2" Grid.Column="1" x:Name="WindowSizeBox" Width="300"
-                      HorizontalAlignment="Left" SelectionChanged="OnCommitted" />
-            <TextBlock Grid.Row="3" Grid.Column="1" x:Name="WindowSizeNote" Classes="muted" TextWrapping="Wrap" />
-
-            <CheckBox Grid.Row="4" Grid.Column="1" x:Name="UltrawideBox"
-                      Content="Ultrawide 21:9 rendering" IsCheckedChanged="OnCheckCommitted" />
-            <TextBlock Grid.Row="5" Grid.Column="1" x:Name="UltrawideNote" Classes="muted" />
-
-            <TextBlock Grid.Row="6" Grid.Column="0" Text="Graphics card" Classes="body"
-                       VerticalAlignment="Center" />
-            <ComboBox Grid.Row="6" Grid.Column="1" x:Name="GpuBox" Width="400"
-                      HorizontalAlignment="Left" SelectionChanged="OnCommitted" />
-            <TextBlock Grid.Row="7" Grid.Column="1" x:Name="GpuNote" Classes="muted" />
-
-            <CheckBox Grid.Row="10" Grid.Column="1" x:Name="VsyncBox"
-                      Content="VSync (no tearing; may add a little input delay)"
-                      IsCheckedChanged="OnCheckCommitted" />
-            <CheckBox Grid.Row="11" Grid.Column="1" x:Name="StrictVsyncBox"
-                      Content="Strict VSync (FIFO; use if Mailbox still tears)"
-                      IsCheckedChanged="OnCheckCommitted" />
-            <TextBlock Grid.Row="12" Grid.Column="1" Classes="muted" TextWrapping="Wrap"
-                       Text="Mailbox retains the existing pacing. Strict VSync uses FIFO. Changes apply on next launch." />
-            <TextBlock Grid.Row="8" Grid.Column="0" Text="Render profile" Classes="body"
-                       VerticalAlignment="Center" />
-            <ComboBox Grid.Row="8" Grid.Column="1" x:Name="RenderResolutionBox" Width="300"
-                      HorizontalAlignment="Left" SelectionChanged="OnCommitted"
-                      ToolTip.Tip="Choose the game's rendering policy. Presentation follows the display settings." />
-            <StackPanel Grid.Row="9" Grid.ColumnSpan="2" x:Name="RenderScalePanel" Orientation="Horizontal" IsVisible="False">
-              <TextBlock Text="Render scale" Classes="body" Width="150" VerticalAlignment="Center" />
-              <Slider x:Name="RenderScaleSlider" Width="145" Minimum="50" Maximum="100" TickFrequency="1"
-                      IsSnapToTickEnabled="True" ValueChanged="OnRenderScaleChanged" />
-              <TextBlock x:Name="RenderScaleText" Classes="body" Margin="10,0,0,0" VerticalAlignment="Center" />
-            </StackPanel>
+          <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,12">
+            <TextBlock Text="Graphics" Classes="display section" VerticalAlignment="Center" />
+            <Button Grid.Column="1" x:Name="RestoreButton" Content="Restore Defaults" Theme="{StaticResource SecondaryButton}"
+                    ToolTip.Tip="Graphics settings only. Controller, language, audio and game folder settings stay." />
           </Grid>
-          <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-            <TextBlock Text="Downscaling" Classes="body" Width="150" VerticalAlignment="Center" />
-            <ComboBox x:Name="PresentFilterBox" Width="300" SelectionChanged="OnCommitted" />
-          </StackPanel>
-          <TextBlock Classes="muted" Margin="150,6,0,0" TextWrapping="Wrap"
-                     Text="Presentation filter when shrinking the picture. Bilinear preserves previous visuals; area and box change fine detail. Render resolution is unchanged. Applies on next launch." />
-        </StackPanel>
-      </Border>
 
-      <!-- Frame Rate -->
-      <Border Classes="card">
-        <StackPanel>
-          <TextBlock Text="Frame Rate" Classes="section" Margin="0,0,0,10" />
-          <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto" RowSpacing="8">
-            <TextBlock Grid.Row="0" Grid.Column="0" Text="Limit" Classes="body" VerticalAlignment="Center" />
-            <ComboBox Grid.Row="0" Grid.Column="1" x:Name="FpsBox" Width="400"
-                      HorizontalAlignment="Left" SelectionChanged="OnCommitted" />
-            <TextBlock Grid.Row="1" Grid.Column="1" Classes="muted"
-                       Text="The port is CPU-limited; a 60 FPS cap usually gives steadier pacing." />
+          <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto,Auto">
+            <TextBlock Text="Resolution" Classes="body" VerticalAlignment="Center" />
+            <ComboBox Grid.Column="1" x:Name="ResolutionBox" Width="400" HorizontalAlignment="Left" SelectionChanged="OnCommitted" />
+
+            <CheckBox Grid.Row="1" Grid.Column="1" x:Name="FullscreenBox" Content="Start in borderless fullscreen"
+                      Margin="0,12,0,12" IsCheckedChanged="OnCommitted" />
+
+            <TextBlock Grid.Row="2" Text="Graphics card" Classes="body" VerticalAlignment="Center" />
+            <ComboBox Grid.Row="2" Grid.Column="1" x:Name="GpuBox" Width="400" HorizontalAlignment="Left" SelectionChanged="OnCommitted" />
+            <TextBlock Grid.Row="3" Grid.Column="1" x:Name="GpuNote" Classes="muted" Margin="0,6,0,0" TextWrapping="Wrap" />
           </Grid>
         </StackPanel>
       </Border>
 
-      <!-- NVIDIA RTX Features: kept for parity. Ray Tracing is real; the DLSS rows
-           stay disabled and explained. -->
       <Border Classes="card">
         <StackPanel>
-          <TextBlock Text="NVIDIA RTX Features" Classes="section" Margin="0,0,0,10" />
-          <TextBlock Classes="muted" Margin="0,0,0,15" TextWrapping="Wrap"
-                     Text="Ray Tracing picks the game's lighting build. DLSS and Frame Generation are Windows-only and are shown here for parity." />
-
-          <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto"
-                RowSpacing="10">
-            <TextBlock Grid.Row="0" Grid.Column="0" Text="Ray Tracing (RTX)" Classes="body"
-                       VerticalAlignment="Center" />
-            <ComboBox Grid.Row="0" Grid.Column="1" x:Name="RayTracingBox" Width="400"
-                      HorizontalAlignment="Left" SelectionChanged="OnCommitted" />
-            <TextBlock Grid.Row="1" Grid.Column="1" x:Name="RayTracingNote" Classes="muted"
-                       TextWrapping="Wrap"
-                       Text="Ray Tracing is a game build, not a driver feature." />
-
-            <TextBlock Grid.Row="2" Grid.Column="0" Text="Upscaling" Classes="body"
-                       VerticalAlignment="Center" />
-            <ComboBox Grid.Row="2" Grid.Column="1" x:Name="UpscaleBox" Width="400"
-                      HorizontalAlignment="Left" SelectionChanged="OnCommitted" />
-            <TextBlock Grid.Row="3" Grid.Column="1" x:Name="UpscaleNote" Classes="muted"
-                       TextWrapping="Wrap"
-                       Text="The game's own temporal upscale runs through Vulkan." />
-
-            <TextBlock Grid.Row="4" Grid.Column="0" Text="Frame Generation" Classes="body"
-                       VerticalAlignment="Center" />
-            <ComboBox Grid.Row="4" Grid.Column="1" x:Name="FrameGenBox" Width="400"
-                      HorizontalAlignment="Left" IsEnabled="False" />
-            <TextBlock Grid.Row="5" Grid.Column="1" TextWrapping="Wrap"
-                       Text="Frame generation needs a working provider. DLSS-G is a Windows-only Streamline feature. The FSR 3.1 provider builds and presents through a wrapped swapchain, but its generation callback is untested and can hang the GPU, so it stays off." />
-
-            <TextBlock Grid.Row="6" Grid.Column="0" Text="Target FPS" Classes="body"
-                       VerticalAlignment="Center" IsVisible="False" />
-            <ComboBox Grid.Row="6" Grid.Column="1" x:Name="TargetFpsBox" Width="400"
-                      HorizontalAlignment="Left" IsVisible="False" IsEnabled="False" />
-
-            <CheckBox Grid.Row="7" Grid.Column="1" x:Name="LowLatencyBox"
-                      Content="NVIDIA Low Latency" IsCheckedChanged="OnCheckCommitted"
-                      ToolTip.Tip="Uses VK_NV_low_latency2, not Streamline Reflex." />
-          </Grid>
-          <TextBlock x:Name="LowLatencyNote" Classes="muted" Margin="150,6,0,0"
-                     Text="Needs an NVIDIA driver exposing VK_NV_low_latency2 and VK_KHR_present_id; unavailable on this system." />
-        </StackPanel>
-      </Border>
-
-      <!-- Performance Overlay -->
-      <Border Classes="card">
-        <StackPanel>
-          <TextBlock Text="Performance Overlay" Classes="section" Margin="0,0,0,10" />
-          <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto" RowSpacing="8">
-            <TextBlock Grid.Row="0" Grid.Column="0" Text="Show Stats" Classes="body" VerticalAlignment="Center" />
-            <ComboBox Grid.Row="0" Grid.Column="1" x:Name="OverlayBox" Width="400"
-                      HorizontalAlignment="Left" SelectionChanged="OnCommitted" />
-            <TextBlock Grid.Row="1" Grid.Column="1" Classes="muted"
-                       Text="In game: F2 shows or hides the overlay." />
+          <TextBlock Text="Language" Classes="display section" />
+          <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto" Margin="0,10,0,0">
+            <TextBlock Text="Game language" Classes="body" VerticalAlignment="Center" />
+            <ComboBox Grid.Column="1" x:Name="LanguageBox" Width="400" HorizontalAlignment="Left" SelectionChanged="OnCommitted" />
+            <TextBlock Grid.Row="1" Grid.Column="1" Classes="muted" Margin="0,6,0,0" TextWrapping="Wrap"
+                       Text="The language the game shows its text in. Auto follows your Linux language when the game has it." />
           </Grid>
         </StackPanel>
       </Border>
 
-      <!-- Hardware Summary -->
-      <Border Classes="card">
+      <!-- Linux only: PipeWire can put filter chains between the game and the speakers. -->
+      <Border Classes="card" Margin="0">
         <StackPanel>
-          <TextBlock Text="Hardware Summary" Classes="section" Margin="0,0,0,10" />
-          <TextBlock x:Name="HardwareText" Classes="body" Text="—" />
+          <TextBlock Text="Audio" Classes="display section" />
+          <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto" Margin="0,10,0,0">
+            <CheckBox Grid.Column="1" x:Name="DirectAudioBox" Content="Send game audio directly to the output device"
+                      Margin="0,0,0,12" IsCheckedChanged="OnCommitted"
+                      ToolTip.Tip="Skips desktop audio filters such as JamesDSP or virtual surround, which can add a lot of delay." />
+            <TextBlock Grid.Row="1" Text="Output device" Classes="body" VerticalAlignment="Center" />
+            <TextBox Grid.Row="1" Grid.Column="1" x:Name="AudioSinkBox" Width="400" HorizontalAlignment="Left" Watermark="Default output device"
+                     ToolTip.Tip="A PipeWire sink name such as alsa_output.pci-0000_00_1f.3.analog-stereo" LostFocus="OnAudioSinkLostFocus" />
+          </Grid>
         </StackPanel>
       </Border>
     </StackPanel>

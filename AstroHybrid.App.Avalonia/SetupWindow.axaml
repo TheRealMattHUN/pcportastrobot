@@ -1,23 +1,85 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="using:AstroHybrid.App.Avalonia.Views"
         x:Class="AstroHybrid.App.Avalonia.SetupWindow"
         Title="AstroHybrid Setup"
-        Width="720" Height="760" MinWidth="620" MinHeight="560"
+        Width="684" Height="601" MinWidth="484" MinHeight="341"
         WindowStartupLocation="CenterScreen"
-        Background="{DynamicResource BackgroundBrush}"
-        FontFamily="{DynamicResource AppFont}"
-        FontSize="14">
-  <Grid Margin="40" RowDefinitions="Auto,*,Auto">
+        Icon="/Assets/astrohybrid.png">
+  <!-- 684 x 601 is the inside of the 700 x 640 window on Windows; the title bar comes from the desktop. -->
+  <Border Background="{StaticResource WindowSpaceBrush}" Padding="32">
+    <Grid RowDefinitions="Auto,*,Auto">
+      <StackPanel Margin="0,0,0,22">
+        <TextBlock FontSize="28" LineHeight="37" FontWeight="Bold"><Run Text="ASTRO" Foreground="White" /><Run Text="HYBRID" Foreground="#FF38BDF8" /></TextBlock>
+        <TextBlock Text="Astro Bot Native PC Port Setup" FontSize="15" LineHeight="20" Foreground="{StaticResource TextSecondaryBrush}" />
+      </StackPanel>
 
-    <StackPanel Grid.Row="0" Margin="0,0,0,24">
-      <TextBlock Text="AstroHybrid" FontSize="28" FontWeight="Bold" />
-      <TextBlock Text="Astro Bot Native PC Port Setup" FontSize="20" FontWeight="SemiBold"
-                 Foreground="{DynamicResource TextSecondaryBrush}" />
-    </StackPanel>
+      <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <Border Classes="panel">
+          <StackPanel>
+            <StackPanel x:Name="WelcomePanel">
+              <TextBlock Classes="body" Margin="0,0,0,20" TextWrapping="Wrap"
+                         Text="Welcome to AstroHybrid! This setup wizard will help you prepare Astro Bot for Linux using your own legally obtained PS5 game dump." />
+              <TextBlock Classes="body" Margin="0,0,0,10" FontWeight="SemiBold" Text="You will need:" />
+              <StackPanel Margin="20,0,0,20">
+                <TextBlock Classes="body" Text="• A PS5 Astro Bot game dump (folder containing eboot.bin)" />
+                <TextBlock Classes="body" Text="• Approximately 2-3 GB of free disk space" />
+              </StackPanel>
+              <TextBlock Classes="muted" TextWrapping="Wrap"
+                         Text="The original game dump will never be modified. All files are created in a separate installation directory." />
+            </StackPanel>
 
-    <ContentControl Grid.Row="1" x:Name="Host" />
+            <StackPanel x:Name="SelectionPanel">
+              <TextBlock Classes="display section" Margin="0,14,0,14" Text="Select Game Dump" />
+              <TextBlock Classes="body" Margin="0,0,0,10" TextWrapping="Wrap"
+                         Text="Browse to your extracted Astro Bot PS5 dump folder:" />
+              <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,10">
+                <TextBox x:Name="GamePathBox" MinHeight="44" ToolTip.Tip="Type or paste the dump folder, or use Browse" TextChanged="OnGamePathChanged" />
+                <Button Grid.Column="1" Content="Browse folder..." Theme="{StaticResource SecondaryButton}"
+                        Margin="10,0,0,0" MinWidth="110" MinHeight="44" Click="Browse" />
+              </Grid>
 
-    <Button Grid.Row="2" Content="Close" MinWidth="100" Margin="0,16,0,0"
-            HorizontalAlignment="Right" Click="Close" />
-  </Grid>
+              <StackPanel x:Name="CheckingPanel" Margin="0,4,0,12" IsVisible="False">
+                <TextBlock Classes="muted" Text="Validating game source..." Margin="0,0,0,8" />
+                <ProgressBar IsIndeterminate="True" Height="10" />
+              </StackPanel>
+
+              <TextBlock x:Name="ErrorText" Classes="error" Margin="0,0,0,10" IsVisible="False" />
+
+              <Border x:Name="GameInfoPanel" Classes="panel" Margin="0,10,0,0" IsVisible="False">
+                <StackPanel>
+                  <TextBlock Classes="display section" Text="Detected Game Information" />
+                  <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto">
+                    <TextBlock Classes="muted" Text="Title ID: " />
+                    <TextBlock Grid.Column="1" x:Name="TitleIdValue" Classes="body" />
+                    <TextBlock Grid.Row="1" Classes="muted" Text="Version: " />
+                    <TextBlock Grid.Row="1" Grid.Column="1" x:Name="VersionValue" Classes="body" />
+                    <TextBlock Grid.Row="2" Classes="muted" Text="Eboot Size: " />
+                    <TextBlock Grid.Row="2" Grid.Column="1" x:Name="EbootSizeValue" Classes="body" />
+                    <TextBlock Grid.Row="3" Classes="muted" Text="Status: " />
+                    <TextBlock Grid.Row="3" Grid.Column="1" Classes="body" Foreground="{StaticResource SuccessBrush}" Text="Valid ✓" />
+                  </Grid>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+
+            <StackPanel x:Name="InstallPanel" IsVisible="False">
+              <TextBlock Classes="display section" Text="Installing AstroHybrid" />
+              <TextBlock x:Name="InstallStatusText" Classes="body" Margin="0,0,0,10" />
+              <ProgressBar x:Name="InstallProgress" IsIndeterminate="True" Value="100" Height="10" />
+            </StackPanel>
+
+            <!-- Linux only: the setup scripts report in lines of text, not in percent. -->
+            <views:LogBox x:Name="OutputBox" Height="220" Margin="0,16,0,0" IsVisible="False" />
+          </StackPanel>
+        </Border>
+      </ScrollViewer>
+
+      <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0" Spacing="10">
+        <Button x:Name="CancelButton" Content="Cancel" Theme="{StaticResource SecondaryButton}" MinWidth="100" Click="Cancel" />
+        <Button x:Name="CheckButton" Content="Check source" Theme="{StaticResource PrimaryButton}" MinWidth="120" Click="Check" />
+        <Button x:Name="InstallButton" Content="Install" Theme="{StaticResource PrimaryButton}" MinWidth="120" IsVisible="False" Click="Install" />
+      </StackPanel>
+    </Grid>
+  </Border>
 </Window>

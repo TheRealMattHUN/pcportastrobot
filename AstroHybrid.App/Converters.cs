@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Data;
 using System.Windows.Media;
-using AstroHybrid.App.Models;
 
 namespace AstroHybrid.App
 {
@@ -111,55 +110,6 @@ namespace AstroHybrid.App
                     : new SolidColorBrush(Color.FromRgb(255, 68, 68));  // Error color
             }
             return new SolidColorBrush(Color.FromRgb(106, 116, 144));  // Muted color
-        }
-
-        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
-        {
-            throw new NotSupportedException();
-        }
-    }
-
-    // Controller type to icon converter
-    public class ControllerTypeToIconConverter : IValueConverter
-    {
-        public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
-        {
-            if (value is string controllerType)
-            {
-                switch (controllerType.ToLowerInvariant())
-                {
-                    case "dualsense":
-                    case "dualshock 4":
-                        return ""; // PlayStation icon
-                    case "xbox":
-                        return ""; // Xbox icon
-                    case "switch pro":
-                        return ""; // Nintendo Switch icon
-                    default:
-                        return ""; // Generic gamepad icon
-                }
-            }
-            return "";
-        }
-
-        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
-        {
-            throw new NotSupportedException();
-        }
-    }
-
-    // UpdateState to Visibility converter
-    public class UpdateStateToVisibilityConverter : IValueConverter
-    {
-        public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
-        {
-            if (value is UpdateState state)
-            {
-                return state.UpdateAvailable && state.LatestUpdate != null && !state.IsDownloading && !state.IsInstalling
-                    ? Visibility.Visible
-                    : Visibility.Collapsed;
-            }
-            return Visibility.Collapsed;
         }
 
         public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)

@@ -48,7 +48,6 @@ try {
     foreach ($level in $Levels) {
         $psi = New-Object System.Diagnostics.ProcessStartInfo 'cmd.exe', "/c `"$bat`" -lvl $level"
         $psi.WorkingDirectory = $Root; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
-        $psi.EnvironmentVariables['ASTROHYBRID_SHADER_CACHE'] = '1'
         $proc = [Diagnostics.Process]::Start($psi)
         $start = Get-Date
         while (((Get-Date) - $start).TotalSeconds -lt $SecondsPerLevel -and -not $proc.HasExited) { Start-Sleep -Seconds 1 }

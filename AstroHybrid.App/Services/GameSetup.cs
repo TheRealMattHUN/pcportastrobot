@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -17,19 +16,8 @@ namespace AstroHybrid.App.Services
     {
         public string TitleId { get; set; } = "";
         public string Version { get; set; } = "";
-        // Faster lighting: AstroBot-NonRT.exe exists (both patches found exactly once).
-        public bool FasterLighting { get; set; }
-        // Real-time game speed writes one global at a fixed address, known for 01.019.000 only.
-        public bool RealTimeSpeed { get; set; }
         // The game code was converted for CPUs without AMD-only instructions (relinker --to-intel).
         public bool IntelConversion { get; set; }
-        // 21:9 render-space patch (the original game constant is 16:9).
-        public bool Ultrawide { get; set; }
-        // 32:9 render-space patch, used by the 5120x1440 preset.
-        public bool SuperUltrawide { get; set; }
-        // Guest address of the game's frame-rate block (f64 60.0, f32 1/60, u64 16666 microseconds), found by
-        // those values in AstroBot.exe; 0 = not found. Passed to the engine as ASTROHYBRID_GAME_STEP_ADDR.
-        public ulong GameStepAddress { get; set; }
         // The dump's file with the longest path below Build\RunHybrid\app0, relative to app0 (null for setups
         // before this was recorded): Play checks it again when the installation was moved after setup.
         public string? LongestGameFile { get; set; }
@@ -58,31 +46,13 @@ namespace AstroHybrid.App.Services
     //  2. eboot.bin and sce_module\*.prx unwrapped from their SELF containers (SelfUnwrapper, no keys);
     //  3. AnyPS5's relinker (tools\relinker.exe) turns the game code into AstroBot.exe (it also writes the
     //     *.guest.prx modules into app0\sce_module);
-    //  4. the faster-lighting and soft-assert byte patches, found by their bytes with RIP-relative displacements
-    //     left open (each must occur exactly once, else the patch is skipped), make AstroBot-NonRT.exe and
-    //     AstroBot-NonRT-SoftAssert.exe.
-    // On 01.019.000 this reproduces the development build byte for byte (OVERNIGHT.md 2026-11-13).
+    //  4. the stability patches (command buffers, Garlic pool, Havok guard), found by their bytes (each must
+    //     occur exactly once, else the patch is skipped).
     public class GameSetup
     {
         private readonly string _root;
         private readonly string _runHybrid;
         private readonly string _relinker;
-        private static readonly ConcurrentDictionary<string, Fixed1080pState> Fixed1080pStates =
-            new ConcurrentDictionary<string, Fixed1080pState>(StringComparer.OrdinalIgnoreCase);
-
-        private sealed class Fixed1080pState
-        {
-            internal readonly long Length;
-            internal readonly long LastWriteTimeUtcTicks;
-            internal readonly bool Enabled;
-
-            internal Fixed1080pState(FileInfo file, bool enabled)
-            {
-                Length = file.Length;
-                LastWriteTimeUtcTicks = file.LastWriteTimeUtc.Ticks;
-                Enabled = enabled;
-            }
-        }
 
         public GameSetup(string rootDirectory)
         {
@@ -92,35 +62,6 @@ namespace AstroHybrid.App.Services
         }
 
         public bool IsReleaseLayout => File.Exists(_relinker) && File.Exists(Path.Combine(_runHybrid, "kyty_gpu.dll"));
-
-        // "??" marks a RIP-relative displacement: it differs between game versions, matches any byte and is kept
-        // as the game has it. 01.018.000 has the same code as 01.019.000 with other displacements (non-tiled
-        // lighting at va 0x73b3bcf, the offset of the community 01.018.000 mod in non_tiled_lighting.toml).
-        private static readonly (string Name, string Original, string Patched)[] FasterLightingPatches =
-        {
-            ("non-tiled lighting", "4584F60F84F10800004531F64C8D3D????????41B430", "4584F6E9F2080000904531F64C8D3D????????41B430"),
-            ("lighting shaders off", "0FB682A00700008887E4050000", "B80000000090908887E4050000"),
-        };
-
-        private static readonly (string Name, string Original, string Patched)[] SoftAssertPatches =
-        {
-            ("soft command-buffer assert",
-             "554889e5488d3d????????488d0d????????4c8d05????????be1f000000ba0100000031c0e8660eb6ff85c07402cd42488d3d????????31c0e88235fbffcd4131c05dc3",
-             "554889e5eb2a3d????????488d0d????????4c8d05????????be1f000000ba0100000031c0e8660eb6ff85c07402cd42488d3d????????31c0e88235fbff909031c05dc3"),
-        };
-
-        // Astro Bot's internal render aspect constant: 16:9 -> 2.3888889 (21:9).
-        // Separate executable variants keep 16:9 and 32:9 users on their correct aspect ratio.
-        private static readonly (string Name, string Original, string Patched)[] UltrawidePatches =
-        {
-            ("ultrawide render aspect", "398EE33F", "8EE31840"),
-        };
-
-        // 16:9 (1.7777778) -> 32:9 (3.5555556), IEEE-754 little-endian bytes.
-        private static readonly (string Name, string Original, string Patched)[] SuperUltrawidePatches =
-        {
-            ("super-ultrawide render aspect", "398EE33F", "398E6340"),
-        };
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern bool CreateHardLink(string fileName, string existingFileName, IntPtr securityAttributes);
@@ -212,21 +153,14 @@ namespace AstroHybrid.App.Services
                 DeleteTree(work);
             }
 
-            Report(80, "Applying the faster-lighting patch...");
+            Report(80, "Applying the stability patches...");
             var basePath = Path.Combine(_runHybrid, "AstroBot.exe");
             var baseBytes = File.ReadAllBytes(basePath);
-            bool clothPatched = ApplyClothPhysicsPatches(baseBytes, Log);
             bool havokPatched = ApplyHavokContactShapeNullGuard(baseBytes, Log);
             bool cmdbufPatched = ApplyCommandBufferPatches(baseBytes, Log);
             bool garlicPatched = ApplyGarlicPoolPatch(baseBytes, Log);
-            if (clothPatched || havokPatched || cmdbufPatched || garlicPatched)
+            if (havokPatched || cmdbufPatched || garlicPatched)
                 File.WriteAllBytes(basePath, baseBytes);
-            ApplyVariantPatches(baseBytes, features, overwriteExisting: true, Log);
-            // Real-time speed needs the frame-rate block; it is found by its initial values in any version (the
-            // engine checks the block again before every use and turns the feature off if it is not one).
-            features.GameStepAddress = FindGameStepBlock(baseBytes, Log);
-            features.RealTimeSpeed = features.GameStepAddress != 0;
-            Log($"faster lighting: {features.FasterLighting}, real-time speed: {features.RealTimeSpeed}");
 
             File.WriteAllText(Path.Combine(_runHybrid, GameFeatures.FileName),
                 JsonSerializer.Serialize(features, new JsonSerializerOptions { WriteIndented = true }));
@@ -234,161 +168,6 @@ namespace AstroHybrid.App.Services
                 InstallationManager.CreateManifest(_root, selectedSource, version, titleId, features.SetupAt));
             Report(100, "Done.");
             return features;
-        }
-
-        // Creates any missing executable variants (21:9, 32:9, NonRT, SoftAssert) directly from the existing
-        // AstroBot.exe so users who updated from an older launcher get ultrawide EXEs without re-dumping.
-        public void EnsureVariantExecutables(Action<string>? log = null)
-        {
-            var basePath = Path.Combine(_runHybrid, "AstroBot.exe");
-            if (!File.Exists(basePath))
-                return;
-
-            var logFn = log ?? (_ => { });
-            var baseBytes = File.ReadAllBytes(basePath);
-            var features = GameFeatures.Load(_runHybrid) ?? new GameFeatures { SetupAt = DateTime.UtcNow };
-            ApplyVariantPatches(baseBytes, features, overwriteExisting: false, logFn);
-            if (features.GameStepAddress == 0)
-            {
-                features.GameStepAddress = FindGameStepBlock(baseBytes, logFn);
-                features.RealTimeSpeed = features.GameStepAddress != 0;
-            }
-            try
-            {
-                File.WriteAllText(Path.Combine(_runHybrid, GameFeatures.FileName),
-                    JsonSerializer.Serialize(features, new JsonSerializerOptions { WriteIndented = true }));
-            }
-            catch
-            {
-                // Non-fatal if metadata write fails right before launch.
-            }
-        }
-
-        private void ApplyVariantPatches(byte[] baseBytes, GameFeatures features, bool overwriteExisting, Action<string> log)
-        {
-            bool ShouldWrite(string name) => overwriteExisting || !File.Exists(Path.Combine(_runHybrid, name + ".exe"));
-
-            // Preserve known feature flags when an existing variant is merely being skipped during repair.
-            if (!features.Ultrawide || ShouldWrite("AstroBot-Ultrawide"))
-            {
-                var ultrawide = (byte[])baseBytes.Clone();
-                features.Ultrawide = ApplyAllOccurrences(ultrawide, UltrawidePatches, log);
-                if (features.Ultrawide && ShouldWrite("AstroBot-Ultrawide"))
-                    WriteVariant(ultrawide, "AstroBot-Ultrawide");
-            }
-
-            if (!features.SuperUltrawide || ShouldWrite("AstroBot-SuperUltrawide"))
-            {
-                var superUltrawide = (byte[])baseBytes.Clone();
-                features.SuperUltrawide = ApplyAllOccurrences(superUltrawide, SuperUltrawidePatches, log);
-                if (features.SuperUltrawide && ShouldWrite("AstroBot-SuperUltrawide"))
-                    WriteVariant(superUltrawide, "AstroBot-SuperUltrawide");
-            }
-
-            var nonRtNames = new[]
-            {
-                "AstroBot-NonRT", "AstroBot-NonRT-Ultrawide", "AstroBot-NonRT-SuperUltrawide",
-                "AstroBot-NonRT-SoftAssert", "AstroBot-NonRT-Ultrawide-SoftAssert",
-                "AstroBot-NonRT-SuperUltrawide-SoftAssert"
-            };
-            if (!features.FasterLighting || nonRtNames.Any(ShouldWrite))
-            {
-                var nonRt = (byte[])baseBytes.Clone();
-                features.FasterLighting = ApplyAll(nonRt, FasterLightingPatches, log);
-                if (!features.FasterLighting)
-                {
-                    var patched0107 = Patch0107.Apply(baseBytes, log);
-                    if (patched0107 != null)
-                    {
-                        nonRt = patched0107;
-                        features.FasterLighting = true;
-                    }
-                }
-                if (features.FasterLighting)
-                {
-                    if (ShouldWrite("AstroBot-NonRT"))
-                        WriteVariant(nonRt, "AstroBot-NonRT");
-
-                    if (features.Ultrawide &&
-                        (ShouldWrite("AstroBot-NonRT-Ultrawide") || ShouldWrite("AstroBot-NonRT-Ultrawide-SoftAssert")))
-                    {
-                        var nonRtUltrawide = (byte[])nonRt.Clone();
-                        bool hasNonRtUltrawide = ApplyAllOccurrences(nonRtUltrawide, UltrawidePatches, log);
-                        if (hasNonRtUltrawide && ShouldWrite("AstroBot-NonRT-Ultrawide"))
-                            WriteVariant(nonRtUltrawide, "AstroBot-NonRT-Ultrawide");
-                        if (hasNonRtUltrawide && ShouldWrite("AstroBot-NonRT-Ultrawide-SoftAssert"))
-                        {
-                            var softUltrawide = (byte[])nonRtUltrawide.Clone();
-                            if (ApplyAll(softUltrawide, SoftAssertPatches, log))
-                                WriteVariant(softUltrawide, "AstroBot-NonRT-Ultrawide-SoftAssert");
-                        }
-                    }
-
-                    if (features.SuperUltrawide &&
-                        (ShouldWrite("AstroBot-NonRT-SuperUltrawide") || ShouldWrite("AstroBot-NonRT-SuperUltrawide-SoftAssert")))
-                    {
-                        var nonRtSuperUltrawide = (byte[])nonRt.Clone();
-                        bool hasNonRtSuperUltrawide = ApplyAllOccurrences(nonRtSuperUltrawide, SuperUltrawidePatches, log);
-                        if (hasNonRtSuperUltrawide && ShouldWrite("AstroBot-NonRT-SuperUltrawide"))
-                            WriteVariant(nonRtSuperUltrawide, "AstroBot-NonRT-SuperUltrawide");
-                        if (hasNonRtSuperUltrawide && ShouldWrite("AstroBot-NonRT-SuperUltrawide-SoftAssert"))
-                        {
-                            var softSuperUltrawide = (byte[])nonRtSuperUltrawide.Clone();
-                            if (ApplyAll(softSuperUltrawide, SoftAssertPatches, log))
-                                WriteVariant(softSuperUltrawide, "AstroBot-NonRT-SuperUltrawide-SoftAssert");
-                        }
-                    }
-
-                    if (ShouldWrite("AstroBot-NonRT-SoftAssert"))
-                    {
-                        var soft = (byte[])nonRt.Clone();
-                        if (ApplyAll(soft, SoftAssertPatches, log))
-                            WriteVariant(soft, "AstroBot-NonRT-SoftAssert");
-                    }
-                }
-            }
-        }
-
-        private static ulong FindGameStepBlock(byte[] exe, Action<string> log)
-        {
-            var prefix = new byte[12];
-            Array.Copy(BitConverter.GetBytes(60.0), 0, prefix, 0, 8);
-            Array.Copy(BitConverter.GetBytes(1.0f / 60.0f), 0, prefix, 8, 4);
-            int found = -1, count = 0;
-            for (int i = 0; i + 24 <= exe.Length; i++)
-            {
-                if (exe[i] != prefix[0] || exe[i + 6] != prefix[6] || exe[i + 7] != prefix[7]) continue;
-                int j = 1;
-                while (j < 12 && exe[i + j] == prefix[j]) j++;
-                if (j < 12) continue;
-                ulong us = BitConverter.ToUInt64(exe, i + 16);
-                if (us != 16666 && us != 16667) continue;
-                count++;
-                found = i;
-            }
-            if (count != 1)
-            {
-                log($"frame-rate block: found {count} times, real-time speed off");
-                return 0;
-            }
-            // File offset -> guest address through the PE section table (image base + rva).
-            int pe = BitConverter.ToInt32(exe, 0x3C);
-            int sections = BitConverter.ToUInt16(exe, pe + 6);
-            int optional = BitConverter.ToUInt16(exe, pe + 20);
-            ulong imageBase = BitConverter.ToUInt64(exe, pe + 24 + 24);
-            for (int s = 0; s < sections; s++)
-            {
-                int o = pe + 24 + optional + s * 40;
-                uint va = BitConverter.ToUInt32(exe, o + 12), rawSize = BitConverter.ToUInt32(exe, o + 16), rawPtr = BitConverter.ToUInt32(exe, o + 20);
-                if (found >= rawPtr && found < rawPtr + rawSize)
-                {
-                    ulong address = imageBase + va + (ulong)(found - rawPtr);
-                    log($"frame-rate block at 0x{address:x}");
-                    return address;
-                }
-            }
-            log("frame-rate block: outside every section, real-time speed off");
-            return 0;
         }
 
         public static string CpuVendor()
@@ -765,55 +544,6 @@ namespace AstroHybrid.App.Services
             File.Delete(path);
         }
 
-        // Keep ClothSimulation and ApCloth stepped at <= 1/60s when real-time game speed runs below 60 FPS (#30, #35).
-        // Leaves the main game loop untouched so gameplay stays 100% real-time while cloth/blankets stay stable.
-        private static bool ApplyClothPhysicsPatches(byte[] data, Action<string> log)
-        {
-            int cave1Match = FindUnique(data, Hex("FE08C3" + new string('C', 26) + "488B05"), out int cave1Count);
-            int cave2Match = FindUnique(data, Hex("FE08C3" + new string('C', 30) + "C5FA1005"), out int cave2Count);
-            int apClothMatch = FindUnique(data, Hex("488B8380000000488B8B88000000C5F8298540F8FFFF4839C8742C"), out int apClothCount);
-            if (cave1Match < 0 || cave2Match < 0 || apClothMatch < 0)
-            {
-                log($"cloth physics patch skipped (matches: cave1={cave1Count}, cave2={cave2Count}, apCloth={apClothCount})");
-                return false;
-            }
-            int cave1Off = cave1Match + 3;
-            int getDtUsOff = cave1Match + 16;
-            int cave2Off = cave2Match + 3;
-            int apClothStoreOff = apClothMatch + 14;
-            int cloth1CallOff = FindUniqueCallTo(data, Hex("C578294580"), Hex("C4E1F96EC0"), getDtUsOff, 0, data.Length, out int cloth1Count);
-            int cloth2Count = 0;
-            int cloth2CallOff = cloth1CallOff < 0 ? -1 : FindUniqueCallTo(data, Hex("C5F82945C0"), Hex("C4E1F96EC0"), getDtUsOff, cloth1CallOff, Math.Min(data.Length, cloth1CallOff + 0x10000), out cloth2Count);
-            if (cloth1CallOff < 0 || cloth2CallOff < 0 || !InSameSection(data, cave1Off, cave2Off, apClothStoreOff, cloth1CallOff, cloth2CallOff))
-            {
-                log($"cloth physics patch skipped (cloth1={cloth1Count}, cloth2={cloth2Count})");
-                return false;
-            }
-
-            // Pin ClothSimulation::get_dt_us calls to 16666 us (1/60s).
-            byte[] fixedUs = Hex("B81A410000");
-            Array.Copy(fixedUs, 0, data, cloth1CallOff, fixedUs.Length);
-            Array.Copy(fixedUs, 0, data, cloth2CallOff, fixedUs.Length);
-
-            // Clamp ApCloth step dt in xmm0 to min(dt, 1.0f/60.0f) via two INT3 code caves.
-            byte[] cave1Code = Hex("C5FA5DC1C5F8298540F8FFFFC3");
-            Array.Copy(cave1Code, 0, data, cave1Off, cave1Code.Length);
-
-            byte[] cave2Prefix = Hex("BA8988883CC4E1F96ECA");
-            Array.Copy(cave2Prefix, 0, data, cave2Off, cave2Prefix.Length);
-            data[cave2Off + 10] = 0xE9;
-            Array.Copy(BitConverter.GetBytes(cave1Off - (cave2Off + 15)), 0, data, cave2Off + 11, 4);
-
-            data[apClothStoreOff] = 0xE8;
-            Array.Copy(BitConverter.GetBytes(cave2Off - (apClothStoreOff + 5)), 0, data, apClothStoreOff + 1, 4);
-            data[apClothStoreOff + 5] = 0x0F;
-            data[apClothStoreOff + 6] = 0x1F;
-            data[apClothStoreOff + 7] = 0x00;
-
-            log($"cloth physics 60Hz clamp applied (cloth1=0x{cloth1CallOff:x}, cloth2=0x{cloth2CallOff:x}, apCloth=0x{apClothStoreOff:x})");
-            return true;
-        }
-
         private const string CommandBufferTable8 = "0800000008000000080000000800000008000000100020003000400008000000";
         private const string CommandBufferTable16 = "1000000010000000100000001000000010000000100020003000400008000000";
         // The game's fixed graphics (Garlic) memory pool: mov eax, 0x87C00000 (2172 MiB). The 16 MiB command
@@ -912,78 +642,6 @@ namespace AstroHybrid.App.Services
             return patched;
         }
 
-        // Reversible fixed_1080p patch (Source/game-patches/fixed_1080p.toml, #114):
-        // Locks Astro Bot's dynamic-resolution controller to level 0 (1920x1080) across all
-        // Standard, Ultrawide, and SuperUltrawide executables so 8-12 GB GPUs stay under VRAM budget.
-        public bool SetFixed1080pCap(string exeName, bool enable, Action<string>? log = null)
-        {
-            log ??= _ => { };
-            string path = Path.Combine(_root, "Build", "RunHybrid", exeName);
-            var file = new FileInfo(path);
-            if (!file.Exists) return false;
-            string cacheKey = file.FullName;
-            if (Fixed1080pStates.TryGetValue(cacheKey, out var cached) &&
-                cached.Enabled == enable && cached.Length == file.Length &&
-                cached.LastWriteTimeUtcTicks == file.LastWriteTimeUtc.Ticks)
-            {
-                return false;
-            }
-
-            void RememberState() => Fixed1080pStates[cacheKey] = new Fixed1080pState(new FileInfo(path), enable);
-            byte[] orig    = Hex("440373084489730C"); // add r14d, [rbx+0x8]; mov [rbx+0xc], r14d
-            byte[] patched = Hex("4531F6904489730C"); // xor r14d, r14d; nop; mov [rbx+0xc], r14d
-            byte[] find    = enable ? orig : patched;
-            byte[] replace = enable ? patched : orig;
-
-            // The relinked executable can be large. Scan with a bounded buffer and
-            // write only the four changed bytes, rather than loading and rewriting it.
-            long off;
-            using (var stream = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read))
-            {
-                off = FindUniqueInStream(stream, find);
-                if (off >= 0)
-                {
-                    stream.Position = off;
-                    stream.Write(replace, 0, 4);
-                    stream.Flush();
-                }
-            }
-            RememberState(); // File metadata is stable after the write handle closes.
-            if (off < 0) return false; // Already in requested state or non-matching game version
-            log($"fixed_1080p {(enable ? "enabled" : "disabled")} on {exeName} at 0x{off:x}");
-            return true;
-        }
-
-        // Match the existing FindUnique semantics, including overlapping matches
-        // and refusing to patch a non-unique signature. Retain enough bytes to
-        // catch a pattern spanning two reads.
-        private static long FindUniqueInStream(Stream stream, byte[] pattern)
-        {
-            var buffer = new byte[64 * 1024 + pattern.Length - 1];
-            long found = -1;
-            int carry = 0;
-            int read;
-            while ((read = stream.Read(buffer, carry, buffer.Length - carry)) > 0)
-            {
-                int available = carry + read;
-                long start = stream.Position - available;
-                int limit = available - pattern.Length;
-                for (int i = 0; i <= limit; i++)
-                {
-                    i = Array.IndexOf(buffer, pattern[0], i, limit - i + 1);
-                    if (i < 0) break;
-                    int j = 1;
-                    while (j < pattern.Length && buffer[i + j] == pattern[j]) j++;
-                    if (j != pattern.Length) continue;
-                    if (found >= 0) return -1;
-                    found = start + i;
-                }
-                carry = Math.Min(pattern.Length - 1, available);
-                Buffer.BlockCopy(buffer, available - carry, buffer, 0, carry);
-            }
-            return found;
-        }
-
         public bool UpgradeCommandBufferTable(string exeName, Action<string>? log = null)
         {
             log ??= _ => { };
@@ -1030,31 +688,6 @@ namespace AstroHybrid.App.Services
             }, log);
         }
 
-        private static int FindUniqueCallTo(byte[] data, byte[] prefix, byte[] suffix, int targetOffset, int startOff, int endOff, out int count)
-        {
-            count = 0;
-            int found = -1;
-            int total = prefix.Length + 5 + suffix.Length;
-            int limit = Math.Min(endOff, data.Length) - total;
-            for (int i = Math.Max(0, startOff); i <= limit; i++)
-            {
-                if (data[i] != prefix[0] || data[i + prefix.Length] != 0xE8) continue;
-                bool ok = true;
-                for (int j = 1; j < prefix.Length; j++)
-                    if (data[i + j] != prefix[j]) { ok = false; break; }
-                if (!ok) continue;
-                int callOff = i + prefix.Length;
-                if (callOff + 5 + BitConverter.ToInt32(data, callOff + 1) != targetOffset) continue;
-                for (int j = 0; j < suffix.Length; j++)
-                    if (data[callOff + 5 + j] != suffix[j]) { ok = false; break; }
-                if (!ok) continue;
-                count++;
-                found = callOff;
-                if (count > 1) return -1;
-            }
-            return count == 1 ? found : -1;
-        }
-
         private static bool InSameSection(byte[] exe, params int[] offsets)
         {
             int pe = BitConverter.ToInt32(exe, 0x3C);
@@ -1070,8 +703,7 @@ namespace AstroHybrid.App.Services
             return false;
         }
 
-        // anyByte[j] = true lets position j match any byte (pattern[0] must be a real byte).
-        private static int FindUnique(byte[] data, byte[] pattern, out int count, bool[]? anyByte = null)
+        private static int FindUnique(byte[] data, byte[] pattern, out int count)
         {
             count = 0;
             int found = -1;
@@ -1079,7 +711,7 @@ namespace AstroHybrid.App.Services
             {
                 if (data[i] != pattern[0]) continue;
                 int j = 1;
-                while (j < pattern.Length && ((anyByte != null && anyByte[j]) || data[i + j] == pattern[j])) j++;
+                while (j < pattern.Length && data[i + j] == pattern[j]) j++;
                 if (j == pattern.Length)
                 {
                     count++;
@@ -1092,27 +724,12 @@ namespace AstroHybrid.App.Services
 
         private static byte[] Hex(string hex) => Enumerable.Range(0, hex.Length / 2).Select(i => Convert.ToByte(hex.Substring(i * 2, 2), 16)).ToArray();
 
-        // Hex with "??" for any byte: returns the bytes (0 where "??") and which positions were "??".
-        private static (byte[] Bytes, bool[] AnyByte) HexPattern(string hex)
-        {
-            var bytes = new byte[hex.Length / 2];
-            var anyByte = new bool[bytes.Length];
-            for (int i = 0; i < bytes.Length; i++)
-            {
-                var pair = hex.Substring(i * 2, 2);
-                if (pair == "??") anyByte[i] = true;
-                else bytes[i] = Convert.ToByte(pair, 16);
-            }
-            return (bytes, anyByte);
-        }
-
         private static bool ApplyAll(byte[] data, (string Name, string Original, string Patched)[] patches, Action<string> log)
         {
             var offsets = new List<int>();
             foreach (var (name, original, _) in patches)
             {
-                var (pattern, anyByte) = HexPattern(original);
-                int at = FindUnique(data, pattern, out int count, anyByte);
+                int at = FindUnique(data, Hex(original), out int count);
                 if (at < 0)
                 {
                     log($"patch '{name}': found {count} times, skipped (this game version differs)");
@@ -1122,55 +739,10 @@ namespace AstroHybrid.App.Services
             }
             for (int i = 0; i < patches.Length; i++)
             {
-                var (bytes, keep) = HexPattern(patches[i].Patched);
-                for (int j = 0; j < bytes.Length; j++)
-                    if (!keep[j]) data[offsets[i] + j] = bytes[j];
+                Hex(patches[i].Patched).CopyTo(data, offsets[i]);
                 log($"patch '{patches[i].Name}' at 0x{offsets[i]:x}");
             }
             return true;
-        }
-
-        // Some game constants are intentionally duplicated in the executable. The ultrawide aspect
-        // constant is one of those: every copy must change or the game can still use 16:9 in one path.
-        private static bool ApplyAllOccurrences(byte[] data, (string Name, string Original, string Patched)[] patches, Action<string> log)
-        {
-            foreach (var (name, original, patched) in patches)
-            {
-                // "??" works as in ApplyAll: matches any byte and keeps the game's byte when writing.
-                var (source, anyByte) = HexPattern(original);
-                var (replacement, keep) = HexPattern(patched);
-                int count = 0;
-                for (int i = 0; i <= data.Length - source.Length; i++)
-                {
-                    bool match = true;
-                    for (int j = 0; j < source.Length; j++)
-                    {
-                        if (!anyByte[j] && data[i + j] != source[j]) { match = false; break; }
-                    }
-                    if (!match) continue;
-                    for (int j = 0; j < replacement.Length; j++)
-                        if (!keep[j]) data[i + j] = replacement[j];
-                    count++;
-                    log($"patch '{name}' at 0x{i:x}");
-                    i += source.Length - 1;
-                }
-                if (count == 0)
-                {
-                    log($"patch '{name}': found 0 times, skipped (this game version differs)");
-                    return false;
-                }
-            }
-            return true;
-        }
-
-        private void WriteVariant(byte[] data, string name)
-        {
-            File.WriteAllBytes(Path.Combine(_runHybrid, name + ".exe"), data);
-            foreach (var json in Directory.GetFiles(_runHybrid, "AstroBot.*json"))
-            {
-                var suffix = Path.GetFileName(json).Substring("AstroBot".Length);
-                File.Copy(json, Path.Combine(_runHybrid, name + suffix), true);
-            }
         }
 
         private static (int Code, string Output) RunProcess(string file, string arguments, string workingDirectory)

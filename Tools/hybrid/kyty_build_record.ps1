@@ -33,10 +33,6 @@ function Get-PatchFingerprint([string]$Dir = $PatchDir) {
     return Get-StringHash ($lines -join "`n")
 }
 
-function Get-KytyDllRuntimeIds([string]$Text) {
-    return @([regex]::Matches($Text, 'AstroHybridCheatRuntime/\d+(?=\x00)') | ForEach-Object { $_.Value } | Sort-Object -Unique)
-}
-
 function Get-GitPath([string]$Name) {
     $git = Get-GitExe
     $path = (& $git -C $SourceDir rev-parse --git-path $Name 2>$null) -join ''
@@ -204,7 +200,7 @@ function Read-KytyBuildBegin([string]$Out) {
 }
 
 # Run after the link: the source must still be what Start-KytyBuildRecord verified, and the DLL must have been
-# written since then and carry the runtime of that source. Returns the record fields.
+# written since then. Returns the record fields.
 function Confirm-KytyBuild([string]$OutDir) {
     $out = Assert-BuildOutputDirectory $OutDir
     $begin = Read-KytyBuildBegin $out
@@ -218,13 +214,7 @@ function Confirm-KytyBuild([string]$OutDir) {
     if ((Get-Item -LiteralPath $dll).LastWriteTimeUtc.Ticks -lt [long]$begin.startedUtcTicks) {
         Stop-Kyty "$dll is older than this build; it was not linked by it."
     }
-    $sourceId = Get-KytySourceRuntimeId
-    $ids = @(Get-KytyDllRuntimeIds ([Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($dll))))
-    if ($sourceId -and ($ids.Count -ne 1 -or $ids[0] -ne $sourceId)) {
-        Stop-Kyty "$dll has cheat runtime '$($ids -join ', ')'; the source it was built from has $sourceId."
-    }
     $record = [ordered]@{
-        runtimeId = $sourceId
         patchFingerprint = $inputs.patchFingerprint
         patchCount = $inputs.patchCount
         sourceCommit = $KytyCommit
@@ -235,14 +225,6 @@ function Confirm-KytyBuild([string]$OutDir) {
         builtAt = (Get-Date).ToString('o')
     }
     return $record
-}
-
-function Get-KytySourceRuntimeId {
-    $header = Join-Path $SourceDir 'src\hybrid\cheats\astro_cheats.h'
-    if (-not (Test-Path -LiteralPath $header -PathType Leaf)) { return $null }
-    $match = Select-String -LiteralPath $header -Pattern 'kRuntimeId\[\]\s*=\s*"([^"]+)"' | Select-Object -First 1
-    if (-not $match) { return $null }
-    return $match.Matches[0].Groups[1].Value
 }
 
 function Write-KytyBuildRecord([string]$Path, $Record) {

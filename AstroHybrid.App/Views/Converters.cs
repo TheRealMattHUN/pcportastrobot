@@ -107,35 +107,4 @@ namespace AstroHybrid.App.Views
             throw new NotSupportedException();
         }
     }
-
-    public class ControllerTypeToIconConverter : IValueConverter
-    {
-        public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
-        {
-            if (value is string type)
-            {
-                switch (type.ToLowerInvariant())
-                {
-                    case "dualsense":
-                    case "playstation":
-                        return "🎮";
-                    case "xbox":
-                        return "🎮";
-                    case "switch":
-                    case "switch pro":
-                        return "🎮";
-                    case "generic":
-                    case "unknown":
-                    default:
-                        return "🎮";
-                }
-            }
-            return "🎮";
-        }
-
-        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
-        {
-            throw new NotSupportedException();
-        }
-    }
 }

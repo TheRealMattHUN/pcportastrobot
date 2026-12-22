@@ -1,9 +1,11 @@
 # Reproducible build of the Astro Bot Windows runtime from the project root.
 # Steps: toolchain -> AnyPS5 (pinned) -> configure/build -> unwrap SELFs -> relink -> runtime layout.
-# Usage: powershell -ExecutionPolicy Bypass -File Tools\build.ps1 [-SkipToolchain] [-SkipBuild] [-GameDumpPath DUMP]
+# Usage: powershell -ExecutionPolicy Bypass -File Tools\build.ps1 [-SkipToolchain] [-SkipBuild] [-LibrariesOnly] [-GameDumpPath DUMP]
+# -LibrariesOnly stops before the steps that need a game dump.
 param(
     [switch]$SkipToolchain,
     [switch]$SkipBuild,
+    [switch]$LibrariesOnly,
     [string]$GameDumpPath = $env:ASTROHYBRID_GAME_DUMP
 )
 $ErrorActionPreference = 'Stop'
@@ -53,6 +55,8 @@ if (-not $SkipBuild) {
     Step 'Building system libraries'
     cmake --build $B --target libs --parallel; Check
 }
+
+if ($LibrariesOnly) { Step "Done: $B"; return }
 
 Step 'Unwrapping SELF containers (segments are unencrypted; no keys involved)'
 $In = "$Root\Build\elf-input"

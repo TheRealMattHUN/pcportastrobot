@@ -9,7 +9,6 @@
     <local:BytesToStringConverter x:Key="BytesToStringConverter"/>
     <local:BoolToStatusConverter x:Key="BoolToStatusConverter"/>
     <local:BoolToStatusBrushConverter x:Key="BoolToStatusBrushConverter"/>
-    <local:ControllerTypeToIconConverter x:Key="ControllerTypeToIconConverter"/>
 
     <!-- Deep Space Navy & Electric Cyan Palette -->
     <Color x:Key="PrimaryColor">#FF1D9BF0</Color>
@@ -348,40 +347,6 @@
                             <Setter TargetName="Border" Property="Background" Value="#FF0B1328"/>
                             <Setter TargetName="Border" Property="BorderBrush" Value="#FF19294D"/>
                             <Setter Property="Foreground" Value="#FF4F6488"/>
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
-    <!-- Pill Glass Button (Top Check for Updates, Bottom Install/Manage, Edit Settings) -->
-    <Style TargetType="Button" x:Key="PillButtonStyle" BasedOn="{StaticResource BaseControlStyle}">
-        <Setter Property="Background" Value="#D90C1936"/>
-        <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
-        <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="BorderBrush" Value="{StaticResource BorderBrightBrush}"/>
-        <Setter Property="Padding" Value="16,8"/>
-        <Setter Property="MinHeight" Value="36"/>
-        <Setter Property="Cursor" Value="Hand"/>
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="Button">
-                    <Border x:Name="Border" Background="{TemplateBinding Background}"
-                            CornerRadius="18" Padding="{TemplateBinding Padding}"
-                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
-                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Border" Property="Background" Value="#FF172D5C"/>
-                            <Setter TargetName="Border" Property="BorderBrush" Value="{StaticResource PrimaryLightBrush}"/>
-                        </Trigger>
-                        <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Border" Property="Background" Value="#FF0F2147"/>
-                        </Trigger>
-                        <Trigger Property="IsEnabled" Value="False">
-                            <Setter TargetName="Border" Property="Opacity" Value="0.55"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -912,12 +877,6 @@
         <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}"/>
         <Setter Property="LineHeight" Value="21"/>
         <Setter Property="TextWrapping" Value="Wrap"/>
-    </Style>
-
-    <!-- Update Progress Bar in Notification -->
-    <Style TargetType="ProgressBar" x:Key="UpdateProgressBarStyle" BasedOn="{StaticResource ModernProgressBarStyle}">
-        <Setter Property="Height" Value="4"/>
-        <Setter Property="Margin" Value="0,12,0,0"/>
     </Style>
 
     <!-- Settings page specific styles -->
