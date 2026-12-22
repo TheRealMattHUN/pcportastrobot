@@ -34,12 +34,6 @@ def emit(stream, prefix):
     for n in range(2000):
         print(f"{prefix}{n}", file=stream, flush=True)
 
-if sys.argv[1] == "prepare":
-    if "--check" in sys.argv:
-        sys.exit(3)
-    print("== preparing shaders (2 of 2)", flush=True)
-    print("Prepare shaders: building the pipeline list's shaders and pipelines", flush=True)
-    sys.exit(0)
 if sys.argv[1] == "run":
     print("final stdout", flush=True)
     print("final stderr", file=sys.stderr, flush=True)
@@ -73,12 +67,6 @@ b.join()
     var lines = result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
     Require(result.Success && lines.Length == 4000 && lines.Distinct().Count() == 4000,
         "Concurrent setup output was lost or corrupted");
-
-    Require(await backend.ShadersNeedPreparingAsync(settings), "The launcher missed that shaders need preparing");
-    var steps = new StepList();
-    Require(await backend.PrepareShadersAsync(settings, steps, default) &&
-            steps.SequenceEqual(new[] { "Compiling shaders and pipelines... (2 of 2)" }),
-        "Wrong shader preparation steps: " + string.Join(", ", steps));
 
     CheckRemoveRuntime(backend, root);
     Console.WriteLine("Linux backend regression checks passed.");
@@ -178,8 +166,7 @@ static void CheckRemoveRuntime(Backend backend, string root)
 {
     var dumpFile = Path.Combine(root, "dump", "eboot.bin");
     var save = Path.Combine(backend.HybridDirectory, "_sd_mem", "slot0.bin");
-    var shaderList = Path.Combine(backend.HybridDirectory, "PipelineLists", "PPSA21567.kyplst");
-    foreach (var file in new[] { dumpFile, save, shaderList })
+    foreach (var file in new[] { dumpFile, save })
     {
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         File.WriteAllText(file, "keep");
@@ -188,18 +175,11 @@ static void CheckRemoveRuntime(Backend backend, string root)
 
     Require(backend.RemoveRuntime(), backend.StatusMessage);
     Require(File.Exists(save), "Removing the runtime deleted the saves");
-    Require(File.Exists(shaderList), "Removing the runtime deleted the shader lists");
     Require(File.Exists(dumpFile), "Removing the runtime reached into the game dump");
-    Require(Directory.GetFileSystemEntries(backend.HybridDirectory).Length == 2, "The runtime was not removed");
+    Require(Directory.GetFileSystemEntries(backend.HybridDirectory).Length == 1, "The runtime was not removed");
 }
 
 static void Require(bool condition, string message)
 {
     if (!condition) throw new Exception(message);
-}
-
-// Progress<T> reports later on another thread; this one records at once.
-sealed class StepList : System.Collections.Generic.List<string>, IProgress<string>
-{
-    public void Report(string value) => Add(value);
 }

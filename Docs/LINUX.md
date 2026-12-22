@@ -35,15 +35,6 @@ Tools/linux/run.sh run --hybrid
 Tools/linux/launch-gui.sh
 ```
 
-The launcher prepares the game's shaders before the first start, and again after a graphics driver or
-Kyty update. From a terminal, run this once before playing, or levels stutter while the game builds them:
-
-```sh
-Tools/linux/run.sh prepare
-```
-
-![Preparing shaders](screenshots/linux-shaders.png)
-
 ## Baseline (AnyPS5's own renderer)
 
 ```sh
