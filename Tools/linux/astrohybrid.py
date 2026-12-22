@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -25,6 +26,16 @@ ELF_INPUT = BUILD / "elf-input"
 GAME = ROOT / "Game" / "PPSA21567-app"
 TITLE_ID = "PPSA21567"
 TESTED_VERSION = "01.019.000"
+PREPARED_MARKER = RUN_HYBRID / "_PipelineCache" / "astrohybrid-prepared.txt"
+NEEDS_PREPARING = 3
+CACHE_NOT_SAVED = re.compile(r"(Vulkan pipeline cache|Program cache): (failed to |.* save failed)")
+# These change neither shaders nor pipelines. Any other KYTY_* change prepares the shaders again.
+PRESENTATION_SWITCHES = {"KYTY_GPU_WIDTH", "KYTY_GPU_HEIGHT", "KYTY_GPU_FULLSCREEN", "KYTY_GPU_PRESENT_MODE",
+                         "KYTY_GPU_HOST_MODULE"}
+# These choose the graphics card, its driver or the cache files.
+DRIVER_SWITCHES = {"ASTROHYBRID_CACHE_TITLE_ID", "DRI_PRIME", "AMD_VULKAN_ICD", "MESA_VK_DEVICE_SELECT", "RADV_DEBUG",
+                   "RADV_PERFTEST", "VK_DRIVER_FILES", "VK_ICD_FILENAMES", "VK_ADD_DRIVER_FILES",
+                   "VK_LOADER_DRIVERS_SELECT", "VK_LOADER_DRIVERS_DISABLE"}
 
 
 def log(message: str) -> None:
@@ -242,6 +253,38 @@ def refresh_runtime(runtime: Path) -> None:
         os.replace(partial, target)
 
 
+def launch_environment(args: argparse.Namespace) -> dict[str, str]:
+    env = os.environ.copy()
+    fonts = ROOT / "fonts"
+    if fonts.is_dir():
+        env.setdefault("ANYPS5_SYSTEM_FONTS", str(fonts))
+    if args.hybrid:
+        env.setdefault("APS5_GPU_ENGINE", "kyty")
+        env.setdefault("APS5_HOST_IMPORT_MIB", "11264")
+        env.setdefault("APS5_PAD_TRIGGER_STATE", "1")
+        env.setdefault("KYTY_GPU_HOST_MODULE", "libs/libAstroHybridHost.prx")
+        env.setdefault("KYTY_GPU_WIDTH", "1920")
+        env.setdefault("KYTY_GPU_HEIGHT", "1080")
+        env.setdefault("KYTY_GPU_PRESENT_MODE", "Mailbox")
+        env.setdefault("DISABLE_VK_LAYER_VALVE_steam_fossilize_1", "1")
+        # Without Kyty's loader there is no title metadata, and Kyty keeps no shader caches without an ID.
+        env.setdefault("ASTROHYBRID_CACHE_TITLE_ID", TITLE_ID)
+        # Off by default in Kyty: without it only the driver's half of the compiled shaders is kept between runs.
+        env.setdefault("KYTY_PROGRAM_CACHE", "1")
+        # Give the Kyty command-processor thread a physical core of its own (Linux patch 0008):
+        # ~+11% in Sky Garden, which is bound by that thread. KYTY_CPU_RESERVE=off (or --env) opts out.
+        env.setdefault("KYTY_CPU_RESERVE", "cp")
+        # int22 Astro Bot: proactively publish recurrent GPU-written pages.
+        env.setdefault("KYTY_READBACK_EAGER_WRITES", "1")
+        env.setdefault("KYTY_READBACK_EAGER_PAGES", "256")
+        # Run Kyty's upload DMA on an async compute queue (Linux patch 0009): RADV exposes no
+        # transfer-only queue, so it was off on AMD. ~+7% at 4K. KYTY_UPLOAD_DMA_COMPUTE=0 (or --env) opts out.
+        env.setdefault("KYTY_UPLOAD_DMA_COMPUTE", "1")
+    for name, value in args.env:
+        env[name] = value
+    return env
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     run = RUN_HYBRID if args.hybrid else RUN
     binary = run / "AstroBot"
@@ -260,35 +303,114 @@ def cmd_run(args: argparse.Namespace) -> int:
                                  start_new_session=True)
             except OSError:
                 pass
-    env = os.environ.copy()
-    fonts = ROOT / "fonts"
-    if fonts.is_dir():
-        env.setdefault("ANYPS5_SYSTEM_FONTS", str(fonts))
-    if args.hybrid:
-        env.setdefault("APS5_GPU_ENGINE", "kyty")
-        env.setdefault("APS5_HOST_IMPORT_MIB", "11264")
-        env.setdefault("APS5_PAD_TRIGGER_STATE", "1")
-        env.setdefault("KYTY_GPU_HOST_MODULE", "libs/libAstroHybridHost.prx")
-        env.setdefault("KYTY_GPU_WIDTH", "1920")
-        env.setdefault("KYTY_GPU_HEIGHT", "1080")
-        env.setdefault("KYTY_GPU_PRESENT_MODE", "Mailbox")
-        env.setdefault("DISABLE_VK_LAYER_VALVE_steam_fossilize_1", "1")
-        # Without Kyty's loader there is no title metadata, and Kyty keeps no shader caches without an ID.
-        env.setdefault("ASTROHYBRID_CACHE_TITLE_ID", TITLE_ID)
-        # Give the Kyty command-processor thread a physical core of its own (Linux patch 0008):
-        # ~+11% in Sky Garden, which is bound by that thread. KYTY_CPU_RESERVE=off (or --env) opts out.
-        env.setdefault("KYTY_CPU_RESERVE", "cp")
-        # int22 Astro Bot: proactively publish recurrent GPU-written pages.
-        env.setdefault("KYTY_READBACK_EAGER_WRITES", "1")
-        env.setdefault("KYTY_READBACK_EAGER_PAGES", "256")
-        # Run Kyty's upload DMA on an async compute queue (Linux patch 0009): RADV exposes no
-        # transfer-only queue, so it was off on AMD. ~+7% at 4K. KYTY_UPLOAD_DMA_COMPUTE=0 (or --env) opts out.
-        env.setdefault("KYTY_UPLOAD_DMA_COMPUTE", "1")
-    for name, value in args.env:
-        env[name] = value
+    env = launch_environment(args)
+    # Other settings or another driver replace the saved shaders, so the prepared ones may be gone after this run.
+    if args.hybrid and PREPARED_MARKER.is_file() and not is_prepared(env, prepared_key(env, pipeline_lists())):
+        PREPARED_MARKER.unlink()
     log(f"== launching {binary}" + (" (hybrid)" if args.hybrid else ""))
     os.chdir(run)
     os.execve(binary, [str(binary), *args.extra], env)
+
+
+def pipeline_lists() -> list[Path]:
+    """The shipped list, then the one recorded with this port. A source checkout keeps them in Source/."""
+    for folder in (RUN_HYBRID / "PipelineLists", ROOT / "Source" / "pipeline-lists"):
+        lists = [folder / name for name in (f"{TITLE_ID}.kyplst", f"{TITLE_ID}.hybrid.kyplst")]
+        if found := [path for path in lists if path.is_file()]:
+            return found
+    return []
+
+
+def driver_files(env: dict[str, str]) -> list[Path]:
+    """The Vulkan manifests and the driver libraries they name."""
+    chosen = env.get("VK_DRIVER_FILES") or env.get("VK_ICD_FILENAMES")
+    manifests = [Path(path) for path in chosen.split(":")] if chosen else [
+        path for folder in ("/usr/share/vulkan/icd.d", "/etc/vulkan/icd.d") for path in sorted(Path(folder).glob("*.json"))]
+    files = []
+    for manifest in manifests:
+        try:
+            library = json.loads(manifest.read_text(encoding="utf-8"))["ICD"]["library_path"]
+        except (OSError, ValueError, KeyError):
+            continue
+        folders = [manifest.parent] if "/" in library else [
+            Path("/usr/lib"), Path("/usr/lib64"), Path("/usr/lib/x86_64-linux-gnu")]
+        files += [manifest, *(folder / library for folder in folders if (folder / library).is_file())]
+    return files
+
+
+def prepared_key(env: dict[str, str], lists: list[Path]) -> str:
+    """Everything the prepared shaders depend on."""
+    files = [RUN_HYBRID / "AstroBot", RUN_HYBRID / "libs" / "kyty_gpu.so", *lists, *driver_files(env)]
+    stamps = [f"{path} {stat.st_size} {stat.st_mtime_ns}" for path in files for stat in [path.stat()]]
+    cards = sorted(path.read_text().strip() for path in Path("/sys/class/drm").glob("card[0-9]/device/device"))
+    switches = [f"{name}={value}" for name, value in sorted(env.items())
+                if name in DRIVER_SWITCHES or name.startswith("KYTY_") and name not in PRESENTATION_SWITCHES]
+    return "\n".join(stamps + cards + switches) + "\n"
+
+
+def saved_caches(env: dict[str, str]) -> list[str]:
+    folder = Path("_PipelineCache")
+    title = env["ASTROHYBRID_CACHE_TITLE_ID"]
+    paths = [env.get("KYTY_PIPELINE_CACHE_PATH") or folder / f"{title}.bin",
+             env.get("KYTY_PROGRAM_CACHE_PATH") or folder / f"{title}.programs.bin"]
+    return [str(path) for path in paths if (RUN_HYBRID / path).is_file()]
+
+
+def is_prepared(env: dict[str, str], key: str) -> bool:
+    """The marker holds the key and the caches that the preparation saved."""
+    if not PREPARED_MARKER.is_file():
+        return False
+    prepared, _, caches = PREPARED_MARKER.read_text(encoding="utf-8").partition("\n\n")
+    return prepared + "\n" == key and set(caches.split("\n")) <= set(saved_caches(env))
+
+
+def prepare_list(env: dict[str, str], pipeline_list: Path) -> str:
+    """Let Kyty build one list's shaders and pipelines. It saves its caches and exits before the game starts."""
+    env = env | {"KYTY_PIPELINE_LIST": str(pipeline_list), "KYTY_PIPELINE_LIST_CROSS": "1",
+                 "KYTY_PIPELINE_LIST_PREPARE": "1", "DISABLE_VULKAN_OBS_CAPTURE": "1"}
+    result = "failed"
+    saved = True
+    with subprocess.Popen([str(RUN_HYBRID / "AstroBot")], cwd=RUN_HYBRID, env=env, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True, errors="replace") as process:
+        for line in process.stdout:
+            log(line.rstrip("\n"))
+            if line.startswith("Prepare shaders: done"):
+                result = "done"
+            elif line.startswith("Prepare shaders: no usable pipeline list"):
+                result = "unusable"
+            # Kyty reports "done" even when it could not write its caches.
+            elif CACHE_NOT_SAVED.match(line):
+                saved = False
+    return result if saved else "failed"
+
+
+def cmd_prepare(args: argparse.Namespace) -> int:
+    if not (RUN_HYBRID / "AstroBot").is_file():
+        fail(f"{RUN_HYBRID / 'AstroBot'} is missing; run 'astrohybrid.py setup' first")
+    refresh_runtime(RUN_HYBRID)
+    env = launch_environment(args)
+    # Kyty ignores the preparation switch without these and would start the game instead.
+    if env["APS5_GPU_ENGINE"] != "kyty" or not re.fullmatch("PPSA[0-9]{5}", env["ASTROHYBRID_CACHE_TITLE_ID"]):
+        fail("shaders can only be prepared with APS5_GPU_ENGINE=kyty and a title ID in ASTROHYBRID_CACHE_TITLE_ID")
+    lists = pipeline_lists()
+    key = prepared_key(env, lists)
+    if args.check:
+        return 0 if not lists or is_prepared(env, key) else NEEDS_PREPARING
+    if not lists:
+        fail("no pipeline list found, so there are no shaders to prepare")
+    PREPARED_MARKER.unlink(missing_ok=True)
+    results = []
+    for number, pipeline_list in enumerate(lists, 1):
+        log(f"== preparing shaders ({number} of {len(lists)})")
+        results.append(prepare_list(env, pipeline_list))
+    if "failed" in results:
+        fail("Kyty stopped before it finished and saved the shaders")
+    caches = saved_caches(env)
+    if "done" not in results or not caches:
+        fail("Kyty could not use the pipeline lists with this game, or saved no shaders")
+    PREPARED_MARKER.write_text(key + "\n" + "\n".join(caches), encoding="utf-8")
+    log("== shaders prepared")
+    return 0
 
 
 def add_common(parser: argparse.ArgumentParser) -> None:
@@ -316,6 +438,12 @@ def main(argv: list[str]) -> int:
     p_run.add_argument("--audio-sink", default="", help="PipeWire sink name for --direct-audio")
     p_run.add_argument("extra", nargs=argparse.REMAINDER)
     p_run.set_defaults(func=cmd_run)
+
+    p_prepare = sub.add_parser("prepare", help="build the game's shaders before playing, so levels do not stutter")
+    p_prepare.add_argument("--env", nargs=2, action="append", default=[], metavar=("NAME", "VALUE"))
+    p_prepare.add_argument("--check", action="store_true",
+                           help=f"only check: exit with {NEEDS_PREPARING} when the shaders need preparing")
+    p_prepare.set_defaults(func=cmd_prepare, hybrid=True)
 
     args = parser.parse_args(argv)
     return args.func(args)

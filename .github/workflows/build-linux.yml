@@ -227,6 +227,7 @@ jobs:
           mkdir -p "$STAGE/Tools/linux" "$STAGE/Docs"
           cp -a Tools/linux/. "$STAGE/Tools/linux/"
           cp -a Docs/LINUX.md "$STAGE/Docs/"
+          install -D -m 644 Docs/screenshots/linux-shaders.png "$STAGE/Docs/screenshots/linux-shaders.png"
           cp -a recomplauncher.json "$STAGE/"
           [ -f NOTICE ] && cp -a NOTICE "$STAGE/" || true
           [ -d licenses ] && cp -a licenses "$STAGE/" || true

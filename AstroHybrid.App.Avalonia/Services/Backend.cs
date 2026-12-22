@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -180,13 +181,12 @@ public sealed class Backend
             }
         }
 
-        foreach (var (name, value) in GameEnvironment(settings))
-        {
-            yield return "--env";
-            yield return name;
-            yield return value.ToString(CultureInfo.InvariantCulture);
-        }
+        foreach (var argument in EnvironmentArguments(settings)) yield return argument;
     }
+
+    private static IEnumerable<string> EnvironmentArguments(AppSettings settings) =>
+        GameEnvironment(settings).SelectMany(variable =>
+            new[] { "--env", variable.Name, variable.Value.ToString(CultureInfo.InvariantCulture) });
 
     // Only what the user can choose; astrohybrid.py holds the fixed defaults.
     private static IEnumerable<(string Name, int Value)> GameEnvironment(AppSettings settings)
@@ -199,6 +199,73 @@ public sealed class Backend
         if (settings.GpuIndex >= 0) yield return ("KYTY_GPU_INDEX", settings.GpuIndex);
         if (settings.Language >= 0) yield return ("ANYPS5_LANGUAGE", settings.Language);
     }
+
+    // The exit code of "astrohybrid.py prepare --check" when the shaders need preparing.
+    private const int NeedsPreparing = 3;
+
+    public async Task<bool> ShadersNeedPreparingAsync(AppSettings settings)
+    {
+        try
+        {
+            var check = await RunAsync(["prepare", "--check", .. EnvironmentArguments(settings)], null, null, default);
+            return check.ExitCode == NeedsPreparing;
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or Win32Exception)
+        {
+            return false;
+        }
+    }
+
+    public async Task<bool> PrepareShadersAsync(AppSettings settings, IProgress<string> status, CancellationToken cancellationToken)
+    {
+        var pass = "";
+        try
+        {
+            var result = await RunAsync(["prepare", .. EnvironmentArguments(settings)], null, line =>
+            {
+                Emit(line);
+                if (Regex.Match(line, @"^== preparing shaders (\(\d+ of \d+\))$") is { Success: true } match) pass = match.Groups[1].Value;
+                if (ShaderPrepStep(line) is { } step) status.Report($"{step} {pass}");
+            }, cancellationToken);
+            return result.Success;
+        }
+        catch (OperationCanceledException)
+        {
+            await WaitForRendererExitAsync();
+            throw;
+        }
+    }
+
+    // Kyty is the script's child, so the script's exit does not mean that it has ended too.
+    private static async Task WaitForRendererExitAsync()
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        foreach (var process in Process.GetProcessesByName("AstroBot"))
+        {
+            using (process)
+            {
+                try
+                {
+                    await process.WaitForExitAsync(limit.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw new TimeoutException($"AstroBot (process {process.Id}) is still running");
+                }
+            }
+        }
+    }
+
+    public void ReportShaderPrepFailure(Exception exception) => Emit($"Could not prepare the shaders: {exception.Message}");
+
+    /// <summary>The step a line of Kyty's output starts, or null.</summary>
+    internal static string? ShaderPrepStep(string line) => line switch
+    {
+        _ when line.StartsWith("Pipeline list:", StringComparison.Ordinal) && line.Contains("shaders match") => "Loading shader list...",
+        _ when line.StartsWith("Prepare shaders: building", StringComparison.Ordinal) => "Compiling shaders and pipelines...",
+        _ when line.StartsWith("Pipeline journal: replay done", StringComparison.Ordinal) => "Saving shader cache...",
+        _ => null,
+    };
 
     public void StartGame(AppSettings settings)
     {
@@ -541,10 +608,10 @@ public sealed class Backend
         return (Read("prepare-anyps5.sh"), Read("prepare-kyty.sh"));
     }
 
-    // The game writes its saves and trophies below the runtime.
-    private static readonly string[] UserDataDirectories = ["_sd_mem", "_sd", "_trophy"];
+    // The saves and trophies, and the shader lists, which a release has no other copy of.
+    private static readonly string[] KeptDirectories = ["_sd_mem", "_sd", "_trophy", "PipelineLists"];
 
-    /// <summary>Removes Build/RunHybrid except the saves. The game dump is never touched.</summary>
+    /// <summary>Removes Build/RunHybrid except the saves and the shader lists. The game dump is never touched.</summary>
     public bool RemoveRuntime()
     {
         try
@@ -560,7 +627,7 @@ public sealed class Backend
             {
                 foreach (var entry in runtime.EnumerateFileSystemInfos())
                 {
-                    if (UserDataDirectories.Contains(entry.Name)) continue;
+                    if (KeptDirectories.Contains(entry.Name)) continue;
                     if (entry is DirectoryInfo { LinkTarget: null } directory) directory.Delete(true);
                     else entry.Delete();
                 }
@@ -616,13 +683,8 @@ public sealed class Backend
         }
         catch (OperationCanceledException)
         {
-            try
-            {
-                process.Kill(entireProcessTree: true);
-            }
-            catch
-            {
-            }
+            process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync();
             throw;
         }
 

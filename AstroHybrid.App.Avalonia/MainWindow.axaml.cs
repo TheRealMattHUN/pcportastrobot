@@ -197,7 +197,23 @@ public partial class MainWindow : Window
         }
     }
 
-    private void PlayGame(object? sender, RoutedEventArgs e) => _backend.StartGame(_settings);
+    private async void PlayGame(object? sender, RoutedEventArgs e)
+    {
+        if (_backend.IsBusy) return;
+        _backend.SetStatus("Checking shaders...", true);
+        if (await _backend.ShadersNeedPreparingAsync(_settings))
+        {
+            _backend.SetStatus("Preparing shaders...", true);
+            var preparation = new ShaderPrepWindow(_backend, _settings);
+            if (!await preparation.ShowDialog<bool>(this))
+            {
+                if (preparation.StopError is { } error) _backend.SetStatus($"Could not stop the shader preparation: {error}");
+                else SetInitialStatus();
+                return;
+            }
+        }
+        _backend.StartGame(_settings);
+    }
 
     private void StopGame(object? sender, RoutedEventArgs e) => _backend.StopGame();
 
