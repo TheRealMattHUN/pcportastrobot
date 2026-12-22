@@ -1,0 +1,696 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: AstroHybrid-contributors <noreply@localhost>
+Date: Tue, 22 Dec 2026 12:00:00 +0000
+Subject: [PATCH] feat(input): button prompts that show the bound keys
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+While the player uses the keyboard or the mouse, the game's button pictures show the bound keys. After DualSense
+input they turn back. ASTROHYBRID_PROMPTS names a table the launcher writes, with the bytes of each button texture and
+of a version with the key drawn in. The texture cache recognises those textures by their guest bytes when it uploads
+them and uploads the version for the device used last. A change of device marks the pictures as a CPU write would.
+
+Guest memory is only read. Without the table the cost is one comparison per upload.
+
+The table and the way to recognise the textures follow Mücahit Püren's patch in the original port, which wrote the
+pictures into guest memory instead.
+---
+ CMakeLists.txt                                |  12 +-
+ .../host_gpu/renderer/cache/bufferCache.cpp   |   8 +
+ .../host_gpu/renderer/cache/bufferCache.h     |   1 +
+ .../host_gpu/renderer/cache/buttonPrompts.cpp | 171 ++++++++++++++++++
+ .../host_gpu/renderer/cache/buttonPrompts.h   |  39 ++++
+ .../host_gpu/renderer/cache/textureCache.cpp  |  41 ++++-
+ .../host_gpu/renderer/cache/textureCache.h    |   4 +
+ .../host_gpu/renderer/renderContext.cpp       |   1 +
+ .../presentation/window/hostInput.cpp         |  18 ++
+ src/graphics/presentation/window/hostInput.h  |   3 +
+ src/graphics/presentation/window/window.cpp   |   2 +-
+ tests/ButtonPromptsTests.cpp                  |  98 ++++++++++
+ tests/HostInputTests.cpp                      |  42 +++++
+ 13 files changed, 434 insertions(+), 6 deletions(-)
+ create mode 100644 src/graphics/host_gpu/renderer/cache/buttonPrompts.cpp
+ create mode 100644 src/graphics/host_gpu/renderer/cache/buttonPrompts.h
+ create mode 100644 tests/ButtonPromptsTests.cpp
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index dcb9fd64..96f1b2e6 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1212,10 +1212,18 @@ target_include_directories(controller_settings_tests PRIVATE ${inc_headers})
+ add_executable(host_input_tests EXCLUDE_FROM_ALL
+ 	"${KYTY_TESTS_DIR}/HostInputTests.cpp"
+ 	"${KYTY_SOURCE_DIR}/libs/hostPad.cpp"
++	"${KYTY_SOURCE_DIR}/graphics/host_gpu/renderer/cache/buttonPrompts.cpp"
+ )
+-target_link_libraries(host_input_tests common fmt::fmt SDL3::SDL3-static)
++target_link_libraries(host_input_tests common fmt::fmt SDL3::SDL3-static xxhash)
+ target_include_directories(host_input_tests PRIVATE ${inc_headers})
+ 
++add_executable(button_prompts_tests EXCLUDE_FROM_ALL
++	"${KYTY_TESTS_DIR}/ButtonPromptsTests.cpp"
++	"${KYTY_SOURCE_DIR}/graphics/host_gpu/renderer/cache/buttonPrompts.cpp"
++)
++target_link_libraries(button_prompts_tests common xxhash)
++target_include_directories(button_prompts_tests PRIVATE ${inc_headers})
++
+ add_executable(save_data_memory_tests EXCLUDE_FROM_ALL
+ 	"${KYTY_TESTS_DIR}/SaveDataMemoryTests.cpp"
+ )
+@@ -1847,6 +1855,7 @@ if(BUILD_TESTING)
+ 	add_test(NAME pad_haptics COMMAND $<TARGET_FILE:pad_haptics_tests>)
+ 	add_test(NAME controller_settings COMMAND $<TARGET_FILE:controller_settings_tests>)
+ 	add_test(NAME host_input COMMAND $<TARGET_FILE:host_input_tests>)
++	add_test(NAME button_prompts COMMAND $<TARGET_FILE:button_prompts_tests>)
+ 	add_test(NAME controller_settings_coalesce COMMAND $<TARGET_FILE:controller_settings_tests>)
+ 	set_tests_properties(controller_settings_coalesce PROPERTIES ENVIRONMENT "KYTY_PAD_STATE_COALESCE=1")
+ 	add_test(NAME save_data_memory COMMAND $<TARGET_FILE:save_data_memory_tests>)
+@@ -3065,6 +3074,7 @@ if(BUILD_TESTING)
+ 		pad_haptics_tests
+ 		controller_settings_tests
+ 		host_input_tests
++		button_prompts_tests
+ 		save_data_memory_tests
+ 		png_enc_tests
+ 		jpeg_dec_tests
+diff --git a/src/graphics/host_gpu/renderer/cache/bufferCache.cpp b/src/graphics/host_gpu/renderer/cache/bufferCache.cpp
+index ba770b9b..321ac35f 100644
+--- a/src/graphics/host_gpu/renderer/cache/bufferCache.cpp
++++ b/src/graphics/host_gpu/renderer/cache/bufferCache.cpp
+@@ -5757,6 +5757,14 @@ std::pair<Buffer*, uint64_t> BufferCache::StageGuestBytesForImage(uint64_t vaddr
+ 	return {source, stage_offset};
+ }
+ 
++std::pair<Buffer*, uint64_t> BufferCache::StageImageBytes(std::span<const uint8_t> bytes) {
++	const auto [source, offset] = ObtainImageStagingBuffer(bytes.size());
++	std::memcpy(source->Mapped().data() + offset, bytes.data(), bytes.size());
++	if (source == &m_staging_buffer) m_staging_buffer.Commit();
++	else source->Flush(0, bytes.size());
++	return {source, offset};
++}
++
+ void BufferCache::FillBuffer(uint64_t vaddr, uint64_t size, uint32_t value, bool is_gds) {
+ 	if ((vaddr & 3u) != 0 || size == 0 || (size & 3u) != 0 || size > UINT64_MAX - vaddr) {
+ 		EXIT("BufferCache: fill range must be dword aligned\n");
+diff --git a/src/graphics/host_gpu/renderer/cache/bufferCache.h b/src/graphics/host_gpu/renderer/cache/bufferCache.h
+index cdffa030..8121cb6c 100644
+--- a/src/graphics/host_gpu/renderer/cache/bufferCache.h
++++ b/src/graphics/host_gpu/renderer/cache/bufferCache.h
+@@ -402,6 +402,7 @@ public:
+ 	// The guest bytes of a range, staged for an image upload whatever buffer covers them (the
+ 	// caller knows the GPU wrote none of them; ObtainBufferForImage copies from such a buffer).
+ 	[[nodiscard]] std::pair<Buffer*, uint64_t> StageGuestBytesForImage(uint64_t vaddr, uint64_t size);
++	[[nodiscard]] std::pair<Buffer*, uint64_t> StageImageBytes(std::span<const uint8_t> bytes);
+ 	// KYTY_PENDING_FILLS=1 (default off, read once; adapted from usa-ratt/KytyPS5-GT7 bdab60022): a
+ 	// GPU fill (FillBuffer's GPU path, or a compute shader's uniform fill, both recorded as known
+ 	// fills) that found no image still holds for its range, the bytes of it that were not mapped
+diff --git a/src/graphics/host_gpu/renderer/cache/buttonPrompts.cpp b/src/graphics/host_gpu/renderer/cache/buttonPrompts.cpp
+new file mode 100644
+index 00000000..6d2f321c
+--- /dev/null
++++ b/src/graphics/host_gpu/renderer/cache/buttonPrompts.cpp
+@@ -0,0 +1,171 @@
++#include "graphics/host_gpu/renderer/cache/buttonPrompts.h"
++
++#include "common/abi.h"
++
++#include <xxhash.h>
++
++#include <algorithm>
++#include <array>
++#include <atomic>
++#include <bit>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <filesystem>
++#include <fstream>
++#include <memory>
++#include <mutex>
++#include <unordered_map>
++#include <utility>
++
++namespace Libs::Graphics::ButtonPrompts {
++
++namespace {
++
++// Little-endian, followed by the game's and the keyboard version of each texture. The launchers write it
++// (AstroHybrid.Input/Prompts/ButtonPrompts.cs).
++struct Header {
++	std::array<char, 4> magic;
++	uint32_t            version;
++	uint32_t            count;
++	uint32_t            texture_size;
++	uint64_t            checksum; // FNV-1a of everything after the header
++
++	std::array<uint8_t, 32> launcher_key; // tells the launcher when to build the table again
++};
++static_assert(sizeof(Header) == 56 && std::endian::native == std::endian::little);
++
++constexpr std::array<char, 4> MAGIC            = {'A', 'H', 'B', 'P'};
++constexpr uint32_t            VERSION          = 2;
++constexpr uint32_t            MAX_COUNT        = 256;
++constexpr uint32_t            MAX_TEXTURE_SIZE = 1u << 20u;
++
++constexpr float PUSHED   = 0.5f;
++constexpr float RELEASED = 0.25f;
++
++struct Table {
++	std::size_t                                texture_size = 0;
++	std::vector<uint8_t>                       data;
++	std::unordered_map<uint64_t, std::size_t> by_hash; // of the game's version, to its place in data
++};
++
++std::unique_ptr<const Table> g_table;
++std::atomic_bool             g_keyboard_in_use {false};
++std::atomic_bool             g_keyboard_shown {false}; // changes on the GPU thread, in TakeOutdated
++std::array<bool, 6>          g_axis_pushed {};
++std::mutex                   g_uploaded_mutex;
++std::vector<uint64_t>        g_uploaded; // addresses of the button textures uploaded since the last change
++
++uint64_t Fnv1a(std::span<const uint8_t> bytes) {
++	uint64_t hash = 0xcbf29ce484222325ull;
++	for (const auto byte: bytes) {
++		hash = (hash ^ byte) * 0x100000001b3ull;
++	}
++	return hash;
++}
++
++std::unique_ptr<const Table> ReadTable(std::istream& file) {
++	Header header {};
++	if (!file.read(reinterpret_cast<char*>(&header), sizeof(header)) || header.magic != MAGIC ||
++	    header.version != VERSION || header.count == 0 || header.count > MAX_COUNT || header.texture_size == 0 ||
++	    header.texture_size > MAX_TEXTURE_SIZE) {
++		return nullptr;
++	}
++	auto table          = std::make_unique<Table>();
++	table->texture_size = header.texture_size;
++	table->data.resize(std::size_t {2} * header.count * header.texture_size);
++	if (!file.read(reinterpret_cast<char*>(table->data.data()), static_cast<std::streamsize>(table->data.size())) ||
++	    file.peek() != std::istream::traits_type::eof() || Fnv1a(table->data) != header.checksum) {
++		return nullptr;
++	}
++	for (std::size_t offset = 0; offset < table->data.size(); offset += 2 * table->texture_size) {
++		table->by_hash.try_emplace(XXH3_64bits(table->data.data() + offset, table->texture_size), offset);
++	}
++	return table;
++}
++
++} // namespace
++
++void Load() {
++#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
++	const wchar_t* path = _wgetenv(L"ASTROHYBRID_PROMPTS");
++#else
++	const char* path = std::getenv("ASTROHYBRID_PROMPTS");
++#endif
++	if (path == nullptr || *path == 0) {
++		return;
++	}
++	std::ifstream file(std::filesystem::path(path), std::ios::binary);
++	if (Load(file)) {
++		std::fprintf(stderr, "[astrohybrid 0] button prompts: keys for %zu textures\n", g_table->by_hash.size());
++	} else {
++		std::fprintf(stderr, "[astrohybrid 1] button prompts: ASTROHYBRID_PROMPTS is not a usable table, keeping the "
++		                     "game's buttons\n");
++	}
++}
++
++bool Load(std::istream& file) {
++	g_table = ReadTable(file);
++	return g_table != nullptr;
++}
++
++std::size_t TextureSize() noexcept {
++	return g_table != nullptr ? g_table->texture_size : 0;
++}
++
++Upload OnUpload(uint64_t address, std::span<const uint8_t> guest) {
++	if (g_table == nullptr || guest.size() != g_table->texture_size) {
++		return {};
++	}
++	const auto found = g_table->by_hash.find(XXH3_64bits(guest.data(), guest.size()));
++	if (found == g_table->by_hash.end()) {
++		return {};
++	}
++	const auto entry = std::span(g_table->data).subspan(found->second, 2 * g_table->texture_size);
++	if (std::memcmp(entry.data(), guest.data(), guest.size()) != 0) {
++		return {};
++	}
++	{
++		std::scoped_lock lock(g_uploaded_mutex);
++		if (std::ranges::find(g_uploaded, address) == g_uploaded.end()) {
++			g_uploaded.push_back(address);
++		}
++	}
++	return {.is_prompt = true,
++	        .keyboard  = g_keyboard_shown.load() ? entry.subspan(g_table->texture_size) : std::span<const uint8_t> {}};
++}
++
++std::vector<uint64_t> TakeOutdated() {
++	const bool keyboard = KeyboardInUse();
++	if (g_table == nullptr || g_keyboard_shown.load(std::memory_order_relaxed) == keyboard) {
++		return {};
++	}
++	g_keyboard_shown.store(keyboard);
++	std::scoped_lock lock(g_uploaded_mutex);
++	return std::exchange(g_uploaded, {});
++}
++
++void UseKeyboard() {
++	g_keyboard_in_use.store(true, std::memory_order_relaxed);
++}
++
++void UsePad() {
++	g_keyboard_in_use.store(false, std::memory_order_relaxed);
++}
++
++bool KeyboardInUse() noexcept {
++	return g_keyboard_in_use.load(std::memory_order_relaxed);
++}
++
++// Once per push, so a stick that stays pushed does not take the prompts back after every key press.
++void PadAxisMoved(int axis, float travel) {
++	auto& pushed = g_axis_pushed.at(static_cast<std::size_t>(axis));
++	if (!pushed && travel >= PUSHED) {
++		pushed = true;
++		UsePad();
++	} else if (pushed && travel < RELEASED) {
++		pushed = false;
++	}
++}
++
++} // namespace Libs::Graphics::ButtonPrompts
+diff --git a/src/graphics/host_gpu/renderer/cache/buttonPrompts.h b/src/graphics/host_gpu/renderer/cache/buttonPrompts.h
+new file mode 100644
+index 00000000..e5af5277
+--- /dev/null
++++ b/src/graphics/host_gpu/renderer/cache/buttonPrompts.h
+@@ -0,0 +1,39 @@
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++#include <istream>
++#include <span>
++#include <vector>
++
++// Button pictures that show the bound keys while the player uses the keyboard or the mouse.
++// ASTROHYBRID_PROMPTS names a table the launcher writes: the bytes of each of the game's button textures and of a
++// version with the key drawn in. The texture cache uploads that version in place of the game's. Guest memory keeps
++// the game's bytes, so the game never sees a change.
++namespace Libs::Graphics::ButtonPrompts {
++
++// Before the renderer starts. A table that is missing or damaged leaves the game's pictures in place.
++void Load();
++bool Load(std::istream& file);
++
++// The size in guest memory of every texture in the table, 0 without a table.
++[[nodiscard]] std::size_t TextureSize() noexcept;
++
++struct Upload {
++	bool                     is_prompt = false;
++	std::span<const uint8_t> keyboard; // to upload in place of the guest bytes; empty while the gamepad is in use
++};
++
++// Texture cache: the guest bytes at address are about to be uploaded as a texture.
++[[nodiscard]] Upload OnUpload(uint64_t address, std::span<const uint8_t> guest);
++
++// GPU thread: after a change of device, the addresses of the button textures that show the other one.
++[[nodiscard]] std::vector<uint64_t> TakeOutdated();
++
++// Window thread. Only deliberate input counts: moving the mouse, stick drift, touch and motion do not.
++void UseKeyboard();
++void UsePad();
++void PadAxisMoved(int axis, float travel); // travel from the rest position, 0 to 1
++[[nodiscard]] bool KeyboardInUse() noexcept;
++
++} // namespace Libs::Graphics::ButtonPrompts
+diff --git a/src/graphics/host_gpu/renderer/cache/textureCache.cpp b/src/graphics/host_gpu/renderer/cache/textureCache.cpp
+index 25cba0e9..50cd3af5 100644
+--- a/src/graphics/host_gpu/renderer/cache/textureCache.cpp
++++ b/src/graphics/host_gpu/renderer/cache/textureCache.cpp
+@@ -5479,10 +5479,13 @@ void TextureCache::InitializeImage(ImageId id, RefreshIntent intent) {
+ 		                                                : image.info.data.address)
+ 		        : nullptr;
+ 		const auto binding = image.depth_id ? BindingType::DepthTarget : UploadBinding(image);
++		// ASTROHYBRID_PROMPTS: the version of a button texture that shows the bound key.
++		const auto prompt = FindButtonPrompt(image);
+ 		// A refresh from guest memory of a sampled-only chunk-tracked image leaves native
+ 		// contents equal to guest bytes everywhere; later refreshes can then be partial.
+ 		guest_refresh = image.ChunkTracked() && !image.IsBufferModified() &&
+-		                !image.IsGpuModified() && !image.depth_id && binding == BindingType::Texture;
++		                !image.IsGpuModified() && !image.depth_id && binding == BindingType::Texture &&
++		                prompt.keyboard.empty();
+ 		PartialUploadResult partial {};
+ 		bool                gpu_partial = false;
+ 		if (gpu_partial_candidate) {
+@@ -5504,7 +5507,7 @@ void TextureCache::InitializeImage(ImageId id, RefreshIntent intent) {
+ 					     image.info.data.address, image.info.data.size);
+ 				}
+ 			}
+-		} else if (image.ChunkTracked() && image.chunks.dirty_count != 0 && !first) {
++		} else if (prompt.keyboard.empty() && image.ChunkTracked() && image.chunks.dirty_count != 0 && !first) {
+ 			partial = TryPartialUpload(image);
+ 			if (!partial.done) {
+ 				Profiler::CountFrameEvent(Profiler::FrameEvent::TexturePartialFallbacks);
+@@ -5520,10 +5523,16 @@ void TextureCache::InitializeImage(ImageId id, RefreshIntent intent) {
+ 		// between the two leaves the hash older than the upload, so the next comparison uploads once
+ 		// more rather than missing it), and the upload takes them whatever buffer covers them.
+ 		uint64_t   guest_hash = 0;
+-		const bool hash_guest = !partial.done && image.FullyResident() && ChecksGuestContent(image) &&
++		const bool hash_guest = !partial.done && !prompt.is_prompt && image.FullyResident() && ChecksGuestContent(image) &&
+ 		                        HashGuestBytes(live.address, live.size, guest_hash);
+ 		image.content_hash_valid = false;
+-		if (!partial.done && (light_grid || hash_guest || !TryAsyncFullUpload(image))) {
++		if (!prompt.keyboard.empty()) {
++			const auto [source, source_offset] = m_buffer_cache.StageImageBytes(
++			    prompt.keyboard.subspan(live.address - image.info.data.address, live.size));
++			UploadImage(image, *source, source_offset);
++			// The guest bytes are not what was uploaded, so a write to some of them needs a whole refresh.
++			image.SetPartialValid(false);
++		} else if (!partial.done && (light_grid || hash_guest || !TryAsyncFullUpload(image))) {
+ 			const bool cached_source = m_buffer_cache.IsRegionRegistered(live.address, live.size) ||
+ 			                           m_buffer_cache.IsRegionGpuModified(live.address, live.size);
+ 			Profiler::CountFrameEvent(cached_source ? Profiler::FrameEvent::TextureUploadBytesBuffer
+@@ -5616,6 +5625,30 @@ void TextureCache::InitializeImage(ImageId id, RefreshIntent intent) {
+ 	}
+ }
+ 
++// The guest bytes decide every time, because the game can load anything else into the same memory.
++ButtonPrompts::Upload TextureCache::FindButtonPrompt(const Image& image) const {
++	const auto& range = image.info.data;
++	const auto  size  = ButtonPrompts::TextureSize();
++	if (size == 0 || range.size != size || image.IsBufferModified() || image.IsGpuModified() || image.depth_id ||
++	    (image.info.pixel_format != vk::Format::eBc7SrgbBlock && image.info.pixel_format != vk::Format::eBc7UnormBlock) ||
++	    m_buffer_cache.IsRegionGpuModified(range.address, range.size)) {
++		return {};
++	}
++	thread_local std::vector<uint8_t> guest;
++	guest.resize(size);
++	return LibKernel::Memory::TryReadBacking(range.address, guest.data(), size)
++	           ? ButtonPrompts::OnUpload(range.address, guest)
++	           : ButtonPrompts::Upload {};
++}
++
++// Marks the pictures as a CPU write would, so their next use uploads them again. Buffers over the same memory stay
++// valid: the guest bytes did not change.
++void TextureCache::RefreshButtonPrompts() {
++	for (const auto address: ButtonPrompts::TakeOutdated()) {
++		InvalidateMemory(address, ButtonPrompts::TextureSize());
++	}
++}
++
+ TextureCache::PartialUploadResult TextureCache::TryPartialUpload(Image& image) {
+ 	// Scratch buffers from the tiler stay alive until this operation's last tick (tiler.h).
+ 	const TileManager::ScratchHold scratch_hold(m_tiler);
+diff --git a/src/graphics/host_gpu/renderer/cache/textureCache.h b/src/graphics/host_gpu/renderer/cache/textureCache.h
+index 52bbd6e4..5768d73c 100644
+--- a/src/graphics/host_gpu/renderer/cache/textureCache.h
++++ b/src/graphics/host_gpu/renderer/cache/textureCache.h
+@@ -11,6 +11,7 @@
+ #include "graphics/host_gpu/pageManager.h"
+ #include "graphics/host_gpu/regionManager.h"
+ #include "graphics/host_gpu/renderer/cache/bufferCache.h"
++#include "graphics/host_gpu/renderer/cache/buttonPrompts.h"
+ #include "graphics/host_gpu/renderer/cache/imageCacheGcPolicy.h"
+ #include "graphics/host_gpu/renderer/cache/multiLevelPageTable.h"
+ #include "graphics/host_gpu/renderer/image/blitHelper.h"
+@@ -293,6 +294,8 @@ public:
+ 	// finite rewritten (a NaN to zero, an infinity to the largest finite value).
+ 	void               RunNanScrub();
+ 	void               InvalidateMemory(uint64_t address, uint64_t size);
++	// GPU thread, without m_lock: after a change between keyboard and gamepad (buttonPrompts.h).
++	void               RefreshButtonPrompts();
+ 	void               InvalidateMemoryFromGPU(uint64_t address, uint64_t size);
+ 	// KYTY_IMAGE_EXACT_RANGE_INVALIDATE (default off; =1 on, =count dry run): when a GPU buffer
+ 	// write covers exactly one image's range, InvalidateMemoryFromGPU rebuilds only the images
+@@ -650,6 +653,7 @@ private:
+ 	// Whole-image refresh of a tiled sampled texture whose guest bytes are copied to staging
+ 	// by m_staging_copier. False when the ordinary refresh path must be used.
+ 	[[nodiscard]] bool        TryAsyncFullUpload(Image& image);
++	[[nodiscard]] ButtonPrompts::Upload FindButtonPrompt(const Image& image) const;
+ 	void                      RecordChunkHashes(Image& image);
+ 	[[nodiscard]] bool        VerifyCleanChunks(Image& image);
+ 	[[nodiscard]] bool        KeepOverlappedImage(const Image& cached, uint64_t current_frame) const;
+diff --git a/src/graphics/host_gpu/renderer/renderContext.cpp b/src/graphics/host_gpu/renderer/renderContext.cpp
+index e95b4a4c..f0889479 100644
+--- a/src/graphics/host_gpu/renderer/renderContext.cpp
++++ b/src/graphics/host_gpu/renderer/renderContext.cpp
+@@ -827,6 +827,7 @@ void RenderContext::RunGarbageCollector() {
+ 		m_buffer_cache.ProcessFaultBuffer(mapped);
+ 	}
+ 	m_texture_cache.ProcessDownloadImages();
++	m_texture_cache.RefreshButtonPrompts();
+ 	m_buffer_cache.ProcessPendingBdaSettles(false);
+ 	m_texture_cache.RunGarbageCollector();
+ 	m_buffer_cache.RunGarbageCollector();
+diff --git a/src/graphics/presentation/window/hostInput.cpp b/src/graphics/presentation/window/hostInput.cpp
+index 57f61913..dcad5ad1 100644
+--- a/src/graphics/presentation/window/hostInput.cpp
++++ b/src/graphics/presentation/window/hostInput.cpp
+@@ -4,6 +4,7 @@
+ 
+ #include "common/assert.h"
+ #include "common/emulatorConfig.h"
++#include "graphics/host_gpu/renderer/cache/buttonPrompts.h"
+ #include "libs/controller.h"
+ #include "libs/hostPad.h"
+ 
+@@ -196,6 +197,9 @@ void SetInput(std::size_t input, bool down) {
+ 	if (control == HostControl::None || g_held[input] == down) {
+ 		return;
+ 	}
++	if (down) {
++		ButtonPrompts::UseKeyboard();
++	}
+ 	g_held[input] = down;
+ 	auto& inputs  = g_control_inputs[static_cast<std::size_t>(control)];
+ 	inputs += down ? 1 : -1;
+@@ -391,13 +395,27 @@ void HostInputSuspend(bool suspended) {
+ 
+ void HostInputPadButton(int id, int sdl_button, bool down) {
+ 	if (const auto button = PadButtonFromSdl(sdl_button); button != 0) {
++		if (down) {
++			ButtonPrompts::UsePad();
++		}
+ 		Controller::SetButton(id, button, down);
+ 	}
+ }
+ 
++void HostInputPadAxis(int id, Controller::Axis axis, int value) {
++	const bool trigger = axis == Controller::Axis::TriggerLeft || axis == Controller::Axis::TriggerRight;
++	ButtonPrompts::PadAxisMoved(static_cast<int>(axis), trigger ? static_cast<float>(value) / 255.0f
++	                                                            : std::fabs(static_cast<float>(value) - 127.5f) / 127.5f);
++	Controller::SetAxis(id, axis, value);
++}
++
+ void HostInputInit(SDL_Window* window) {
+ 	g_window = window;
+ 	g_keymap = LoadKeymap();
++	ButtonPrompts::Load();
++	if (Controller::GetActiveControllerId() == -1) {
++		ButtonPrompts::UseKeyboard();
++	}
+ 	// The click that brings the window to the front also captures the mouse.
+ 	SDL_SetHintWithPriority(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1", SDL_HINT_DEFAULT);
+ 	if (Config::HideCursorEnabled()) {
+diff --git a/src/graphics/presentation/window/hostInput.h b/src/graphics/presentation/window/hostInput.h
+index 2c35f741..1b730ff1 100644
+--- a/src/graphics/presentation/window/hostInput.h
++++ b/src/graphics/presentation/window/hostInput.h
+@@ -1,6 +1,8 @@
+ #ifndef KYTY_GRAPHICS_PRESENTATION_WINDOW_HOST_INPUT_H_
+ #define KYTY_GRAPHICS_PRESENTATION_WINDOW_HOST_INPUT_H_
+ 
++#include "libs/controller.h"
++
+ struct SDL_Window;
+ union SDL_Event;
+ 
+@@ -13,6 +15,7 @@ void               HostInputEvent(const SDL_Event& event);
+ // Releases the keys and the mouse while a system dialog needs them.
+ void               HostInputSuspend(bool suspended);
+ void               HostInputPadButton(int id, int sdl_button, bool down);
++void               HostInputPadAxis(int id, Controller::Axis axis, int value);
+ [[nodiscard]] bool HostInputWaitEvent(SDL_Event* event, int max_wait_ms);
+ [[nodiscard]] bool HostInputDrainEvent(SDL_Event* event);
+ 
+diff --git a/src/graphics/presentation/window/window.cpp b/src/graphics/presentation/window/window.cpp
+index 66609f01..3af9ce4c 100644
+--- a/src/graphics/presentation/window/window.cpp
++++ b/src/graphics/presentation/window/window.cpp
+@@ -419,7 +419,7 @@ static void GameEventController([[maybe_unused]] const EventController& f) {
+ 
+ 	if (f.axis) {
+ 		if (const auto axis = ControllerAxisFromSdl(f.axis_id); axis != Controller::Axis::AxisMax) {
+-			Controller::SetAxis(f.id, axis, ControllerAxisValueFromSdl(f.axis_id, f.axis_value));
++			HostInputPadAxis(f.id, axis, ControllerAxisValueFromSdl(f.axis_id, f.axis_value));
+ 		}
+ 	}
+ }
+diff --git a/tests/ButtonPromptsTests.cpp b/tests/ButtonPromptsTests.cpp
+new file mode 100644
+index 00000000..d5ecd028
+--- /dev/null
++++ b/tests/ButtonPromptsTests.cpp
+@@ -0,0 +1,98 @@
++// Reads tables as the launcher writes them and checks which version of a texture gets uploaded, and when.
++#include "graphics/host_gpu/renderer/cache/buttonPrompts.h"
++
++#include <cstdio>
++#include <cstdlib>
++#include <sstream>
++#include <string>
++#include <vector>
++
++namespace {
++using namespace Libs::Graphics;
++using Bytes = std::vector<uint8_t>;
++
++constexpr std::size_t SIZE = 256;
++
++void Check(bool condition, const char* message) {
++	if (!condition) {
++		std::fprintf(stderr, "ButtonPromptsTests: %s\n", message);
++		std::abort();
++	}
++}
++
++Bytes Texture(uint8_t fill) {
++	return Bytes(SIZE, fill);
++}
++
++std::string Number(uint64_t value, int bytes) {
++	std::string text;
++	for (int i = 0; i < bytes; i++) {
++		text += static_cast<char>(value >> (8 * i));
++	}
++	return text;
++}
++
++// The textures 1 and 2 of the game, with 101 and 102 as their keyboard versions.
++std::string Table(uint32_t version = 2) {
++	std::string data;
++	for (const uint8_t fill: {1, 101, 2, 102}) {
++		data.append(SIZE, static_cast<char>(fill));
++	}
++	uint64_t checksum = 0xcbf29ce484222325ull;
++	for (const char byte: data) {
++		checksum = (checksum ^ static_cast<uint8_t>(byte)) * 0x100000001b3ull;
++	}
++	return "AHBP" + Number(version, 4) + Number(2, 4) + Number(SIZE, 4) + Number(checksum, 8) + std::string(32, 'k') + data;
++}
++
++bool Load(const std::string& text) {
++	std::istringstream file(text);
++	return ButtonPrompts::Load(file);
++}
++
++void TestDamagedTables() {
++	auto changed = Table();
++	changed[1000] ^= 1;
++	auto cut = Table();
++	cut.pop_back();
++	auto many = Table();
++	many[11]  = 1; // 16 million textures
++	for (const auto& text: {std::string {}, std::string("AHBP"), changed, cut, many, Table() + "x", Table(1), Table(3)}) {
++		Check(!Load(text), "a damaged or outdated table was accepted");
++		Check(ButtonPrompts::TextureSize() == 0 && !ButtonPrompts::OnUpload(0x1000, Texture(1)).is_prompt,
++		      "prompts stayed on after a damaged table");
++	}
++}
++
++void TestSwitching() {
++	Check(Load(Table()) && ButtonPrompts::TextureSize() == SIZE, "a good table was refused");
++	ButtonPrompts::UsePad();
++	(void)ButtonPrompts::TakeOutdated();
++
++	const auto game = ButtonPrompts::OnUpload(0x1000, Texture(1));
++	Check(game.is_prompt && game.keyboard.empty(), "the gamepad did not keep the game's picture");
++	Check(!ButtonPrompts::OnUpload(0x9000, Texture(7)).is_prompt, "another texture was taken for a button");
++	Check(!ButtonPrompts::OnUpload(0x9000, Bytes(SIZE / 2, 1)).is_prompt, "a texture of another size was taken for a button");
++	(void)ButtonPrompts::OnUpload(0x1000, Texture(1));
++	(void)ButtonPrompts::OnUpload(0x2000, Texture(2));
++	Check(ButtonPrompts::TakeOutdated().empty(), "pictures were refreshed without a change of device");
++
++	ButtonPrompts::UseKeyboard();
++	Check(ButtonPrompts::OnUpload(0x3000, Texture(1)).keyboard.empty(), "one frame mixed both devices");
++	Check(ButtonPrompts::TakeOutdated() == std::vector<uint64_t> {0x1000, 0x2000, 0x3000}, "a picture was not refreshed");
++	Check(ButtonPrompts::TakeOutdated().empty(), "the pictures were refreshed twice");
++	const auto keys = ButtonPrompts::OnUpload(0x2000, Texture(2)).keyboard;
++	Check(Bytes(keys.begin(), keys.end()) == Texture(102), "the wrong key picture was uploaded");
++	Check(!ButtonPrompts::OnUpload(0x1000, Texture(9)).is_prompt, "reused memory was taken for a button");
++
++	ButtonPrompts::UsePad();
++	Check(ButtonPrompts::TakeOutdated() == std::vector<uint64_t> {0x2000}, "the pictures did not turn back");
++	Check(ButtonPrompts::OnUpload(0x2000, Texture(2)).keyboard.empty(), "the gamepad did not get the game's picture back");
++}
++} // namespace
++
++int main() {
++	TestDamagedTables();
++	TestSwitching();
++	return 0;
++}
+diff --git a/tests/HostInputTests.cpp b/tests/HostInputTests.cpp
+index db81bf54..317c1bab 100644
+--- a/tests/HostInputTests.cpp
++++ b/tests/HostInputTests.cpp
+@@ -618,6 +618,47 @@ void TestTouchpad() {
+ 	slots.Place(Read().touch_data, out);
+ 	Check(out[1].active == 1 && out[1].x == 1728, "a new contact got no slot");
+ }
++
++void TestButtonPromptDevice() {
++	const auto keyboard = [] { return ButtonPrompts::KeyboardInUse(); };
++	Input      input;
++	Check(keyboard(), "without a DualSense the prompts did not start with the keys");
++	Connect(1);
++	Check(keyboard(), "a connected but unused DualSense took the prompts");
++	HostInputPadButton(1, SDL_GAMEPAD_BUTTON_SOUTH, true);
++	HostInputPadButton(1, SDL_GAMEPAD_BUTTON_SOUTH, false);
++	Check(!keyboard(), "a DualSense button did not take the prompts");
++
++	Key(SDL_SCANCODE_P, true);
++	Key(SDL_SCANCODE_P, false);
++	Check(!keyboard(), "a key without a control took the prompts");
++	Key(SDL_SCANCODE_W, true);
++	Check(keyboard(), "a bound key did not take the prompts");
++	Key(SDL_SCANCODE_W, false);
++
++	HostInputPadAxis(1, Axis::LeftX, 255);
++	Check(!keyboard(), "a pushed stick did not take the prompts");
++	Key(SDL_SCANCODE_W, true);
++	HostInputPadAxis(1, Axis::LeftX, 250);
++	Check(keyboard(), "a stick that stayed pushed took the prompts back");
++	for (const int value: {100, 160, 127}) {
++		HostInputPadAxis(1, Axis::LeftX, value);
++		HostInputPadAxis(1, Axis::RightY, value);
++	}
++	const float still[] = {0.0f, 9.8f, 0.0f};
++	SetSensor(1, Sensor::Accel, still, 1000);
++	SetTouchPad(1, 0, true, 0.5f, 0.5f);
++	Check(keyboard(), "stick drift, motion or a resting finger took the prompts");
++	HostInputPadAxis(1, Axis::TriggerRight, 60);
++	Check(keyboard(), "a touched trigger took the prompts");
++	HostInputPadAxis(1, Axis::TriggerRight, 200);
++	Check(!keyboard(), "a pulled trigger did not take the prompts");
++
++	MouseMove(200.0f, 50.0f);
++	Check(!keyboard(), "mouse movement took the prompts");
++	MouseButton(SDL_BUTTON_LEFT, true);
++	Check(keyboard(), "a mouse button did not take the prompts");
++}
+ } // namespace
+ 
+ int main() {
+@@ -636,6 +677,7 @@ int main() {
+ 	TestShake();
+ 	TestGamepadMotion();
+ 	TestTouchpad();
++	TestButtonPromptDevice();
+ 	Config::Shutdown();
+ 	return 0;
+ }
