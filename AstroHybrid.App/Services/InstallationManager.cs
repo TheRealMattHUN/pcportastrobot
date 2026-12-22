@@ -348,7 +348,7 @@ namespace AstroHybrid.App.Services
         }
 
         // Full rebuild: clears stale generated executables, shader/pipeline caches, and temporary setup files
-        // while keeping user saves (_sd_mem, _sd, _trophy) and mods untouched, then reruns setup (#406).
+        // while keeping user saves (_sd_mem, _sd, _trophy) untouched, then reruns setup (#406).
         public async Task<bool> RebuildAsync(IProgress<SetupStep>? progress = null)
         {
             var installPath = Path.Combine(_rootDirectory, "Build", "RunHybrid");

@@ -4,7 +4,6 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:AstroHybrid.App.Views"
-        xmlns:app="clr-namespace:AstroHybrid.App"
         mc:Ignorable="d"
         Title="AstroHybrid" Height="760" Width="1240"
         WindowStartupLocation="CenterScreen"
@@ -26,7 +25,6 @@
 
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
-        <app:UpdateStateToVisibilityConverter x:Key="UpdateStateToVisibilityConverter"/>
         <local:InverseBooleanToVisibilityConverter x:Key="InverseBooleanToVisibilityConverter"/>
 
         <!-- Icon used in the rail: stroke follows the RadioButton foreground -->
@@ -99,7 +97,7 @@
                                      Command="{Binding NavigateCommand}" CommandParameter="Home">
                             <Path Style="{StaticResource RailIcon}" Data="M3,10.5 L12,3 L21,10.5 M5.5,8.8 L5.5,20 L18.5,20 L18.5,8.8 M10,20 L10,14 L14,14 L14,20"/>
                         </RadioButton>
-                        <RadioButton Style="{StaticResource NavButtonStyle}" ToolTip="Graphics" Margin="0,10,0,0"
+                        <RadioButton Style="{StaticResource NavButtonStyle}" ToolTip="Graphics and language" Margin="0,10,0,0"
                                      IsChecked="{Binding CurrentPage, Converter={StaticResource EnumToBoolConverter}, ConverterParameter=GraphicsSettings}"
                                      Command="{Binding NavigateCommand}" CommandParameter="GraphicsSettings">
                             <Path Style="{StaticResource RailIcon}" Data="M3,5 L21,5 L21,16 L3,16 Z M8,20 L16,20 M12,16 L12,20 M7,12 L10,9 L13,11.5 L17,8"/>
@@ -109,24 +107,6 @@
                                      Command="{Binding NavigateCommand}" CommandParameter="ControllerSettings">
                             <Path Style="{StaticResource RailIcon}" Width="22"
                                   Data="M6,7 L18,7 C20.5,7 22,9.2 21.5,12.5 L20.8,16.5 C20.5,18 19.2,18.5 18,17.5 L15.5,15 L8.5,15 L6,17.5 C4.8,18.5 3.5,18 3.2,16.5 L2.5,12.5 C2,9.2 3.5,7 6,7 Z M7,10 L7,13 M5.5,11.5 L8.5,11.5 M16,10.5 L16,10.6 M17.5,12 L17.5,12.1"/>
-                        </RadioButton>
-                        <RadioButton Style="{StaticResource NavButtonStyle}" ToolTip="Cheats" Margin="0,10,0,0"
-                                     IsChecked="{Binding CurrentPage, Converter={StaticResource EnumToBoolConverter}, ConverterParameter=CheatsSettings}"
-                                     Command="{Binding NavigateCommand}" CommandParameter="CheatsSettings">
-                            <Path Style="{StaticResource RailIcon}" Data="M11.3174 3.61183C11.543 3.24404 11.6558 3.06014 11.8009 2.99739C11.9275 2.9426 12.0712 2.9426 12.1979 2.99739C12.3429 3.06014 12.4557 3.24404 12.6813 3.61183L14.6663 6.84813C14.7513 6.98682 14.7939 7.05616 14.8519 7.10659C14.9032 7.15121 14.9631 7.1849 15.0279 7.20557C15.1012 7.22893 15.1825 7.22924 15.3452 7.22986L19.2503 7.24464C19.7117 7.24638 19.9425 7.24726 20.0741 7.34454C20.1889 7.42937 20.2619 7.55921 20.2748 7.70135C20.2897 7.86435 20.1707 8.062 19.9326 8.45732L18.0479 11.5873C17.9575 11.7373 17.9124 11.8123 17.8947 11.8924C17.8791 11.9633 17.8791 12.0367 17.8947 12.1075C17.9124 12.1876 17.9575 12.2626 18.0479 12.4127L19.9326 15.5426C20.1707 15.9379 20.2897 16.1356 20.2748 16.2986C20.2619 16.4407 20.1889 16.5706 20.0741 16.6554C19.9425 16.7527 19.7117 16.7536 19.2503 16.7553L15.3452 16.7701C15.1825 16.7707 15.1012 16.771 15.0279 16.7944C14.9631 16.815 14.9032 16.8487 14.8519 16.8934C14.7939 16.9438 14.7513 17.0131 14.6663 17.1518L12.6813 20.3881C12.4557 20.7559 12.3429 20.9398 12.1979 21.0026C12.0712 21.0573 11.9275 21.0573 11.8009 21.0026C11.6558 20.9398 11.543 20.7559 11.3174 20.3881L9.33246 17.1518C9.2474 17.0131 9.20487 16.9438 9.14686 16.8934C9.09552 16.8487 9.03562 16.815 8.97081 16.7944C8.89759 16.771 8.81624 16.7707 8.65354 16.7701L4.74844 16.7553C4.28699 16.7536 4.05627 16.7527 3.92465 16.6554C3.80987 16.5706 3.73682 16.4407 3.72389 16.2986C3.70907 16.1356 3.82809 15.9379 4.06613 15.5426L5.95087 12.4127C6.0412 12.2626 6.08637 12.1876 6.10401 12.1075C6.11962 12.0367 6.11962 11.9633 6.10401 11.8924C6.08637 11.8123 6.0412 11.7373 5.95087 11.5873L4.06613 8.45731C3.82809 8.062 3.70907 7.86435 3.72389 7.70135C3.73682 7.55921 3.80987 7.42937 3.92465 7.34454C4.05627 7.24726 4.28699 7.24638 4.74844 7.24464L8.65354 7.22986C8.81624 7.22924 8.89759 7.22893 8.97081 7.20557C9.03562 7.1849 9.09552 7.15121 9.14686 7.10659C9.20487 7.05616 9.2474 6.98682 9.33246 6.84813L11.3174 3.61183Z"/>
-                        </RadioButton>
-                        <RadioButton Style="{StaticResource NavButtonStyle}" ToolTip="Trophies" Margin="0,10,0,0"
-                                     IsChecked="{Binding CurrentPage, Converter={StaticResource EnumToBoolConverter}, ConverterParameter=Trophies}"
-                                     Command="{Binding NavigateCommand}" CommandParameter="Trophies">
-                            <!-- Achievements icon from SVG Repo (CC0), as in Dragon's Crown Pro PC -->
-                            <Path Width="20" Height="20" Stretch="Uniform"
-                                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
-                                  Data="M6.75,18a.75.75,0,0,1,0-1.5H9s0-.007,0-.011V13.456A6.278,6.278,0,0,1,3.871,9.418,4.748,4.748,0,0,1,0,4.75v-2A.751.751,0,0,1,.75,2H3.087L3,.8A.75.75,0,0,1,3.75,0h12A.75.75,0,0,1,16.5.8L16.412,2H18.75a.75.75,0,0,1,.751.751v2a4.752,4.752,0,0,1-3.871,4.669A6.279,6.279,0,0,1,10.5,13.455v3.034s0,.007,0,.011h2.25a.75.75,0,0,1,0,1.5ZM4.989,7.567a4.774,4.774,0,0,0,9.523,0L14.944,1.5H4.556Zm11.019.106c0,.026,0,.052-.006.077a3.253,3.253,0,0,0,2-3V3.5H16.305ZM1.5,4.75A3.249,3.249,0,0,0,3.454,7.732L3.164,3.5H1.5Z"/>
-                        </RadioButton>
-                        <RadioButton Style="{StaticResource NavButtonStyle}" ToolTip="Advanced" Margin="0,10,0,0"
-                                     IsChecked="{Binding CurrentPage, Converter={StaticResource EnumToBoolConverter}, ConverterParameter=AdvancedSettings}"
-                                     Command="{Binding NavigateCommand}" CommandParameter="AdvancedSettings">
-                            <Path Style="{StaticResource RailIcon}" Data="M4,6 L20,6 M4,12 L20,12 M4,18 L20,18 M9,4 L9,8 M15,10 L15,14 M11,16 L11,20"/>
                         </RadioButton>
                         <RadioButton Style="{StaticResource NavButtonStyle}" ToolTip="Installation" Margin="0,10,0,0"
                                      IsChecked="{Binding CurrentPage, Converter={StaticResource EnumToBoolConverter}, ConverterParameter=Installation}"
@@ -175,7 +155,6 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
                     <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
@@ -215,37 +194,7 @@
                         </Border>
                     </StackPanel>
 
-                    <Button Grid.Column="1" Command="{Binding CheckForUpdatesCommand}"
-                            WindowChrome.IsHitTestVisibleInChrome="True" VerticalAlignment="Center" Margin="12,0,10,0">
-                        <Button.Style>
-                            <Style TargetType="Button" BasedOn="{StaticResource PillButtonStyle}">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding UpdateState.IsChecking}" Value="True">
-                                        <Setter Property="IsEnabled" Value="False"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Button.Style>
-                        <StackPanel Orientation="Horizontal">
-                            <Path Data="M4,12 A8,8 0 0,1 17.6,6.4 M20,4 L20,8.5 L15.5,8.5 M20,12 A8,8 0 0,1 6.4,17.6 M4,20 L4,15.5 L8.5,15.5"
-                                  Stroke="{StaticResource AccentBrush}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Fill="Transparent"
-                                  Width="13" Height="13" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                            <TextBlock VerticalAlignment="Center">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Text" Value="Check for updates"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding UpdateState.IsChecking}" Value="True">
-                                                <Setter Property="Text" Value="Checking updates..."/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                        </StackPanel>
-                    </Button>
-
-                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center"
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
                                 WindowChrome.IsHitTestVisibleInChrome="True">
                         <Button Style="{StaticResource CaptionButtonStyle}" Click="MinimizeButton_Click" ToolTip="Minimize">
                             <Path Data="M 0,5 L 10,5" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.3"/>
@@ -278,78 +227,6 @@
                             </EventTrigger>
                         </ContentControl.Triggers>
                     </ContentControl>
-
-                    <!-- Update notification -->
-                    <Border VerticalAlignment="Top" Margin="0,4,0,0"
-                            Visibility="{Binding ShowUpdateNotification, Converter={StaticResource BooleanToVisibilityConverter}}"
-                            CornerRadius="16" Padding="18,14" Background="#F20B0F18"
-                            BorderBrush="#FF2F7BFF" BorderThickness="1">
-                        <Border.Effect>
-                            <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="4" Opacity="0.7"/>
-                        </Border.Effect>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <Border Grid.Column="0" Width="40" Height="40" CornerRadius="12" Background="#261F6FFF"
-                                    BorderBrush="#552F7BFF" BorderThickness="1" VerticalAlignment="Center" Margin="0,0,14,0">
-                                <Path Data="M12,4 L12,15 M7.5,10.5 L12,15 L16.5,10.5 M5,19 L19,19"
-                                      Stroke="{StaticResource AccentBrush}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Fill="Transparent"
-                                      Width="18" Height="18" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            </Border>
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                <TextBlock Text="New AstroHybrid update available" FontFamily="{StaticResource FontFamilyDisplay}" FontSize="14" Foreground="White"/>
-                                <TextBlock Text="{Binding UpdateState.LatestUpdate.Version, StringFormat='Version {0}'}" FontSize="12.5" Foreground="{StaticResource AccentBrush}" Margin="0,2,0,0"/>
-                                <TextBlock Text="{Binding UpdateState.LatestUpdate.ReleaseNotes}" FontSize="11.5" Foreground="#FFB3BAC7" TextWrapping="Wrap" MaxWidth="560" MaxHeight="64" TextTrimming="CharacterEllipsis" Margin="0,6,0,0"/>
-                                <ProgressBar Value="{Binding UpdateState.DownloadPercent, Mode=OneWay}" Maximum="100"
-                                             Style="{StaticResource UpdateProgressBarStyle}"
-                                             Visibility="{Binding UpdateState.IsBusy, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-                                <TextBlock Text="{Binding UpdateState.DownloadStatus}" FontSize="12" FontWeight="SemiBold"
-                                           Foreground="{StaticResource AccentBrush}" TextWrapping="Wrap" MaxWidth="560" Margin="0,8,0,0"
-                                           Visibility="{Binding UpdateState.ShowUpdateStatus, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-                            </StackPanel>
-                            <Button Grid.Column="2" Content="Update now" Command="{Binding DownloadUpdateCommand}"
-                                    Style="{StaticResource PrimaryButtonStyle}" MinWidth="118" Margin="14,0,8,0"
-                                    Visibility="{Binding UpdateState.ShowUpdateButton, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-                            <Button Grid.Column="2" Content="Updating..." Style="{StaticResource PrimaryButtonStyle}" MinWidth="118"
-                                    Margin="14,0,8,0" IsEnabled="False"
-                                    Visibility="{Binding UpdateState.IsBusy, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-                            <Button Grid.Column="2" Content="Restart launcher" Command="{Binding RestartToUpdateCommand}"
-                                    Style="{StaticResource PrimaryButtonStyle}" MinWidth="140" Margin="14,0,8,0"
-                                    Visibility="{Binding UpdateState.IsReadyToRestart, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-                            <Button Grid.Column="3" Content="Ignore for now" Command="{Binding IgnoreUpdateCommand}"
-                                    Style="{StaticResource SecondaryButtonStyle}" MinWidth="110"
-                                    Visibility="{Binding UpdateState.ShowUpdateButton, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-                            <Button Grid.Column="3" Content="Later" Command="{Binding DismissUpdateNotificationCommand}"
-                                    Style="{StaticResource SecondaryButtonStyle}" MinWidth="82"
-                                    Visibility="{Binding UpdateState.IsReadyToRestart, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-                        </Grid>
-                    </Border>
-
-                    <!-- Ignored update strip -->
-                    <Border VerticalAlignment="Top" Margin="0,4,0,0"
-                            Visibility="{Binding HasIgnoredUpdate, Converter={StaticResource BooleanToVisibilityConverter}}"
-                            Background="#F20B0F18" CornerRadius="14" Padding="14,10"
-                            BorderBrush="{StaticResource WarningBrush}" BorderThickness="1">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="↻" FontSize="18" Foreground="{StaticResource WarningBrush}"
-                                       VerticalAlignment="Center" Margin="0,0,12,0"/>
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                <TextBlock Text="UPDATE AVAILABLE" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource WarningBrush}"/>
-                                <TextBlock Text="{Binding UpdateState.IgnoredUpdate.ReleaseName}" FontSize="12.5" Foreground="White"/>
-                            </StackPanel>
-                            <Button Grid.Column="2" Content="Update now" Command="{Binding DownloadUpdateCommand}"
-                                    Style="{StaticResource SecondaryButtonStyle}" MinWidth="110" MinHeight="34" Margin="14,0,0,0"/>
-                        </Grid>
-                    </Border>
                 </Grid>
 
                 <!-- Launch dock -->
@@ -380,14 +257,6 @@
                         <Button Content="Best settings for this PC" Command="{Binding ApplyBestSettingsCommand}"
                                 Style="{StaticResource SecondaryButtonStyle}" Height="44" Margin="0,0,10,0"
                                 Visibility="{Binding CurrentPage, Converter={StaticResource PageVisibilityConverter}, ConverterParameter=GraphicsSettings}"/>
-                        <Button Content="Update" Command="{Binding DownloadUpdateCommand}"
-                                Style="{StaticResource PrimaryButtonStyle}" MinWidth="108" Height="44" Margin="0,0,10,0"
-                                Visibility="{Binding HasUpdateAction, Converter={StaticResource BooleanToVisibilityConverter}}"
-                                IsEnabled="{Binding HasUpdateAction}"/>
-                        <Button Content="Restart launcher" Command="{Binding RestartToUpdateCommand}"
-                                Style="{StaticResource PrimaryButtonStyle}" MinWidth="140" Height="44" Margin="0,0,10,0"
-                                ToolTip="Finish the update: the launcher closes and opens again on the new version"
-                                Visibility="{Binding IsUpdateReady, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                         <Button Style="{StaticResource SecondaryButtonStyle}" Height="44" Margin="0,0,14,0"
                                 Command="{Binding NavigateCommand}" CommandParameter="Installation"
                                 ToolTip="Install the game from your dump"

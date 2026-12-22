@@ -193,16 +193,6 @@
     <Setter Property="MinWidth" Value="140" />
   </Style>
 
-  <!-- NewsCardStyle: radius 12 with a 1 px left accent. -->
-  <Style Selector="Border.newsCard">
-    <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-    <Setter Property="BorderThickness" Value="1,0,0,0" />
-    <Setter Property="CornerRadius" Value="12" />
-    <Setter Property="Padding" Value="20" />
-    <Setter Property="Margin" Value="0,0,0,24" />
-  </Style>
-
   <Style Selector="Border.chip">
     <Setter Property="Background" Value="#22FFAA00" />
     <Setter Property="BorderBrush" Value="{DynamicResource WarningBrush}" />

@@ -1,12 +1,11 @@
 # AstroHybrid Sky Garden run: Tests\skygarden_bench.ps1 on Build\RunHybrid (AstroBot.exe with Kyty's GPU stack)
 # with the same settings as the Kyty baseline (E:\AstroHybrid-Work\tests\kyty_bench.ps1): the Kyty engine's
-# u59 preset, 1280x720, Immediate presentation, Performance shaders, and by default the non-RT game patch
-# (AstroBot-NonRT.exe = the Kyty launcher's Candidate-NonRT.json). Kyty logs its own fps
+# u59 preset, 1280x720, Immediate presentation, Performance shaders. Kyty logs its own fps
 # ("Kyty fault cost: last N s, F fps") in stdout.log.
-# Usage: & Tests\hybrid_skygarden.ps1 [-Seconds 170] [-Exe AstroBot-NonRT.exe] [-Env @{ NAME = 'value' }]
+# Usage: & Tests\hybrid_skygarden.ps1 [-Seconds 170] [-Exe AstroBot.exe] [-Env @{ NAME = 'value' }]
 param(
     [int]$Seconds = 170,
-    [string]$Exe = 'AstroBot-NonRT.exe',
+    [string]$Exe = 'AstroBot.exe',
     [hashtable]$Env = @{},
     [int]$Shots = 8,
     [string]$RunDir = 'Build\RunHybrid'

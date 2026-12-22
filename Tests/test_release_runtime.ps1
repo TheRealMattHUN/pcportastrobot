@@ -47,7 +47,6 @@ function New-FakeDll([string]$Path, [string[]]$Strings) {
 
 function New-Record([string]$Dll, [string]$Root, [hashtable]$Change = @{}) {
     $record = [ordered]@{
-        runtimeId        = Get-SourceCheatRuntimeId $Root
         patchFingerprint = Get-SourcePatchFingerprint $Root
         patchCount       = Get-SourcePatchCount $Root
         sourceCommit     = $KytyPinnedCommit
@@ -63,32 +62,24 @@ $work = Join-Path ([IO.Path]::GetTempPath()) ("astro-release-runtime-" + [guid]:
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
     $root = Join-Path $work 'source'
-    New-Item -ItemType Directory -Force (Join-Path $root 'Source\hybrid\cheats'), (Join-Path $root 'Source\kyty-hybrid') | Out-Null
-    Set-Content -LiteralPath (Join-Path $root 'Source\hybrid\cheats\astro_cheats.h') -Value 'inline constexpr char kRuntimeId[] = "AstroHybridCheatRuntime/6";'
+    New-Item -ItemType Directory -Force (Join-Path $root 'Source\kyty-hybrid') | Out-Null
     foreach ($n in 1..3) { Set-Content -LiteralPath (Join-Path $root ("Source\kyty-hybrid\{0:D4}-change.patch" -f $n)) -Value "change $n" }
     $dlls = Join-Path $work 'dlls'
     New-Item -ItemType Directory -Force $dlls | Out-Null
-    $current = 'AstroHybridCheatRuntime/6'
     $stamp = 'u59-windows-20261024-int21-3-g3f50ea80'
 
     Write-Host '==> Release runtime gate'
     $cases = @(
-        @{ Name = 'current'; Strings = @($current, $stamp); Expect = '' },
-        @{ Name = 'local-build'; Strings = @($current, 'u59-windows-20261024-int21-dirty'); Expect = '' },
-        @{ Name = 'stale-runtime'; Strings = @('AstroHybridCheatRuntime/5', $stamp); Expect = 'cheat runtime AstroHybridCheatRuntime/5; the sources have AstroHybridCheatRuntime/6' },
-        @{ Name = 'older-series'; Strings = @($current, 'u59-windows-20261024-int21-2-g3f50ea80'); Expect = 'built from 2 patches' },
-        @{ Name = 'released-1-2-36-shape'; Strings = @('AstroHybridCheatRuntime/3', 'u59-windows-20261024-int21-2-g3f50ea80'); Record = 'none'; Expect = 'AstroHybridCheatRuntime/3' },
-        @{ Name = 'two-runtimes'; Strings = @($current, 'AstroHybridCheatRuntime/5', $stamp); Expect = 'AstroHybridCheatRuntime/5, AstroHybridCheatRuntime/6' },
-        @{ Name = 'longer-id'; Strings = @('AstroHybridCheatRuntime/60', $stamp); Expect = 'AstroHybridCheatRuntime/60' },
-        @{ Name = 'no-runtime'; Strings = @($stamp); Expect = 'has no cheat runtime' },
-        @{ Name = 'no-record'; Strings = @($current, $stamp); Record = 'none'; Expect = 'is missing: stage kyty_gpu.dll with Tools\hybrid\make_run_hybrid.py' },
-        @{ Name = 'not-a-record'; Strings = @($current, $stamp); Record = 'garbage'; Expect = 'is not a Kyty build record' },
-        @{ Name = 'record-of-another-dll'; Strings = @($current, $stamp); Change = @{ dllSha256 = ('0' * 64) }; Expect = 'is not the DLL' },
-        @{ Name = 'same-length-other-series'; Strings = @($current, $stamp); Change = @{ patchFingerprint = ('1' * 64) }; Expect = 'built from another Source\kyty-hybrid series' },
-        @{ Name = 'other-pinned-commit'; Strings = @($current, $stamp); Change = @{ sourceCommit = ('2' * 40) }; Expect = 'pinned commit is' },
-        @{ Name = 'no-pinned-commit'; Strings = @($current, $stamp); Change = @{ sourceCommit = $null }; Expect = 'pinned commit is' },
-        @{ Name = 'record-counts-another-series'; Strings = @($current, $stamp); Change = @{ patchCount = 2 }; Expect = 'counts 2 patches' },
-        @{ Name = 'record-of-older-runtime'; Strings = @($current, $stamp); Change = @{ runtimeId = 'AstroHybridCheatRuntime/5' }; Expect = 'names cheat runtime AstroHybridCheatRuntime/5' }
+        @{ Name = 'current'; Strings = @($stamp); Expect = '' },
+        @{ Name = 'local-build'; Strings = @('u59-windows-20261024-int21-dirty'); Expect = '' },
+        @{ Name = 'older-series'; Strings = @('u59-windows-20261024-int21-2-g3f50ea80'); Expect = 'built from 2 patches' },
+        @{ Name = 'no-record'; Strings = @($stamp); Record = 'none'; Expect = 'is missing: stage kyty_gpu.dll with Tools\hybrid\make_run_hybrid.py' },
+        @{ Name = 'not-a-record'; Strings = @($stamp); Record = 'garbage'; Expect = 'is not a Kyty build record' },
+        @{ Name = 'record-of-another-dll'; Strings = @($stamp); Change = @{ dllSha256 = ('0' * 64) }; Expect = 'is not the DLL' },
+        @{ Name = 'same-length-other-series'; Strings = @($stamp); Change = @{ patchFingerprint = ('1' * 64) }; Expect = 'built from another Source\kyty-hybrid series' },
+        @{ Name = 'other-pinned-commit'; Strings = @($stamp); Change = @{ sourceCommit = ('2' * 40) }; Expect = 'pinned commit is' },
+        @{ Name = 'no-pinned-commit'; Strings = @($stamp); Change = @{ sourceCommit = $null }; Expect = 'pinned commit is' },
+        @{ Name = 'record-counts-another-series'; Strings = @($stamp); Change = @{ patchCount = 2 }; Expect = 'counts 2 patches' }
     )
     foreach ($case in $cases) {
         $dll = Join-Path $dlls "$($case.Name).dll"
@@ -112,8 +103,6 @@ try {
     Check (@(Get-KytyRuntimeProblems $built $root "$built.json") -join '').Contains('Source\kyty-hybrid has 4') 'a patch added after the build is caught'
 
     Write-Host '==> The repository and make_release.ps1'
-    $id = Get-SourceCheatRuntimeId $RepoRoot
-    Check ($id -match '^AstroHybridCheatRuntime/\d+$') "the sources name their cheat runtime ($id)"
     Check ((Get-SourcePatchCount $RepoRoot) -gt 0) 'the sources have a Kyty patch series'
     $release = Get-Content -LiteralPath (Join-Path $RepoRoot 'Tools\release\make_release.ps1') -Raw
     $gate = $release.IndexOf('Get-KytyRuntimeProblems')
@@ -183,8 +172,8 @@ try {
     Link-FakeDll
     $record = Complete-KytyBuildRecord $kout
     $written = Get-Content -LiteralPath $recordFile -Raw | ConvertFrom-Json
-    Check ($written.dllSha256 -eq (Get-FileHash -LiteralPath $dllFile -Algorithm SHA256).Hash.ToLowerInvariant() -and $written.runtimeId -eq 'AstroHybridCheatRuntime/6' -and
-        $written.sourceCommit -eq $kbase -and $written.patchCount -eq 2 -and $written.sourceTree -eq $inputs.sourceTree) 'the record names the DLL it followed, its runtime, pinned commit, series size and tree'
+    Check ($written.dllSha256 -eq (Get-FileHash -LiteralPath $dllFile -Algorithm SHA256).Hash.ToLowerInvariant() -and 
+        $written.sourceCommit -eq $kbase -and $written.patchCount -eq 2 -and $written.sourceTree -eq $inputs.sourceTree) 'the record names the DLL it followed, its pinned commit, series size and tree'
     Check (-not (Test-Path -LiteralPath $beginFile)) 'a completed build leaves no begin marker'
     $problems = @(Get-KytyRuntimeProblems $dllFile $kroot $recordFile)
     Check ($problems.Count -eq 0) "the release check accepts the DLL and the record the build produced$(if ($problems.Count) { ': ' + ($problems -join '; ') })"
@@ -199,10 +188,6 @@ try {
     Set-Content -LiteralPath $pdbFile -Value 'old'
     Check (Test-Throws { Complete-KytyBuildRecord $kout } 'older than this build') 'an earlier DLL put back after the build started cannot receive a record'
     Check (-not (Test-Path -LiteralPath $recordFile)) 'the refused DLL has no record'
-
-    $null = Start-KytyBuildRecord $kout
-    Link-FakeDll 'AstroHybridCheatRuntime/5'
-    Check (Test-Throws { Complete-KytyBuildRecord $kout } "cheat runtime 'AstroHybridCheatRuntime/5'") 'a fresh DLL of another runtime cannot receive a record'
 
     $null = Start-KytyBuildRecord $kout
     Check (Test-Throws { Complete-KytyBuildRecord $kout } 'did not produce') 'a failed link produces no record'

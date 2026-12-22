@@ -9,9 +9,6 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-using AstroHybrid.App.Models;
-using AstroHybrid.App.Services;
-using AstroHybrid.App.Services.Trophies;
 
 namespace AstroHybrid.App.Avalonia.Services;
 
@@ -20,100 +17,21 @@ public sealed class AppSettings
     public string GamePath { get; set; } = "";
     public int Width { get; set; } = 1920;
     public int Height { get; set; } = 1080;
-    public bool Fixed1080p { get; set; }
-    public bool Fixed4K { get; set; }
-    public int RenderScalePercent { get; set; } = 100;
-    public int FpsLimit { get; set; } = 60;
     public bool Fullscreen { get; set; }
-    /// <summary>Windowed size (WindowSizeOptions); 0, and a file without it, is Automatic.</summary>
-    public int WindowSize { get; set; }
-    public bool VSync { get; set; }
-    public bool StrictVSync { get; set; }
-    public string ControlCentreKey { get; set; } = "F9";
-    public string ControlCentreButton { get; set; } = "guide";
-    public bool Ultrawide { get; set; }
     public int GpuIndex { get; set; } = -1;
-    public bool GameSpeed { get; set; } = true;
-    public int GameSpeedPercent { get; set; } = 100;
-    public bool PadMotion { get; set; } = true;
-    /// <summary>"", "fsr3" or "fsr4".</summary>
-    public string Fsr { get; set; } = "";
+    public int Language { get; set; } = -1;
     public bool DirectAudio { get; set; } = true;
     public string AudioSink { get; set; } = "";
-    public string ExtraEnv { get; set; } = "";
-
-    // Graphics
-    public string OverlayMode { get; set; } = "";
-    public string PresentFilter { get; set; } = "bilinear";
-    public bool LowLatency { get; set; }
-
-    // Controller
-    public string ControllerPref { get; set; } = "auto";
-    public int ControllerPrompts { get; set; }
-    public int RumblePercent { get; set; } = 100;
-    public bool RumbleSwitchBoost { get; set; }
     public bool DsWirelessSpeaker { get; set; }
-    public int DsSpeakerVolume { get; set; } = 100;
     public bool DsWirelessHaptics { get; set; }
-    public bool TriggerState { get; set; } = true;
 
-    // Advanced
-    public int Lighting { get; set; }
-    public int Language { get; set; } = -1;
-    public string Priority { get; set; } = "normal";
-    public int CpPriority { get; set; }
-    public bool HangWatchdog { get; set; }
-    public bool ShaderCache { get; set; } = true;
-    public bool DrawPrep { get; set; } = true;
-    public bool SkipIntro { get; set; }
-
-    // Gameplay cheats. Missing keys in an older settings file read as Off.
-    public int CheatJumpHeight { get; set; }
-    public int CheatInfiniteGlide { get; set; }
-    public int CheatInfiniteHealth { get; set; }
-    public int CheatMovementSpeed { get; set; }
-    public int CheatCoinMultiplier { get; set; }
-    public int CheatInfiniteAirJumps { get; set; }
-    public int CheatNoClip { get; set; }
-    public int CheatCoinMagnet { get; set; }
-
-    public void NormalizeCheats()
+    /// <summary>Settings files from the full launcher can hold a 21:9 size; the game renders 16:9.</summary>
+    internal void NormalizeResolution()
     {
-        CheatJumpHeight = CheatCatalog.Sanitize(CheatId.JumpHeight, CheatJumpHeight);
-        CheatInfiniteGlide = CheatCatalog.Sanitize(CheatId.InfiniteGlide, CheatInfiniteGlide);
-        CheatInfiniteHealth = CheatCatalog.Sanitize(CheatId.InfiniteHealth, CheatInfiniteHealth);
-        CheatMovementSpeed = CheatCatalog.Sanitize(CheatId.MovementSpeed, CheatMovementSpeed);
-        CheatCoinMultiplier = CheatCatalog.Sanitize(CheatId.CoinMultiplier, CheatCoinMultiplier);
-        CheatInfiniteAirJumps = CheatCatalog.Sanitize(CheatId.InfiniteAirJumps, CheatInfiniteAirJumps);
-        CheatNoClip = CheatCatalog.Sanitize(CheatId.NoClip, CheatNoClip);
-        CheatCoinMagnet = CheatCatalog.Sanitize(CheatId.CoinMagnet, CheatCoinMagnet);
-    }
-
-    // Trophies
-    public bool TrophyNotifications { get; set; } = TrophyNotificationOptions.DefaultEnabled;
-    public string TrophyNotificationPosition { get; set; } = TrophyNotificationOptions.DefaultPosition;
-    public int TrophyNotificationDuration { get; set; } = TrophyNotificationOptions.DefaultDuration;
-    public int TrophyNotificationSize { get; set; } = TrophyNotificationOptions.DefaultSize;
-    public bool TrophyNotificationSound { get; set; } = TrophyNotificationOptions.DefaultSound;
-    public int TrophyNotificationVolume { get; set; } = TrophyNotificationOptions.DefaultVolume;
-
-    public void NormalizeTrophyNotifications()
-    {
-        TrophyNotificationPosition = TrophyNotificationOptions.NormalizePosition(TrophyNotificationPosition);
-        TrophyNotificationDuration = TrophyNotificationOptions.NormalizeDuration(TrophyNotificationDuration);
-        TrophyNotificationSize = TrophyNotificationOptions.NormalizeSize(TrophyNotificationSize);
-        TrophyNotificationVolume = TrophyNotificationOptions.NormalizeVolume(TrophyNotificationVolume);
-    }
-
-    // Notification settings only: trophy progress is never part of the launcher's settings.
-    public void ResetTrophyNotifications()
-    {
-        TrophyNotifications = TrophyNotificationOptions.DefaultEnabled;
-        TrophyNotificationPosition = TrophyNotificationOptions.DefaultPosition;
-        TrophyNotificationDuration = TrophyNotificationOptions.DefaultDuration;
-        TrophyNotificationSize = TrophyNotificationOptions.DefaultSize;
-        TrophyNotificationSound = TrophyNotificationOptions.DefaultSound;
-        TrophyNotificationVolume = TrophyNotificationOptions.DefaultVolume;
+        if (Width * 9 > Height * 16)
+        {
+            Width = Height * 16 / 9;
+        }
     }
 }
 
@@ -130,8 +48,7 @@ public sealed class AppSettingsStore
             if (File.Exists(ConfigFile))
             {
                 var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(ConfigFile)) ?? new AppSettings();
-                settings.NormalizeCheats();
-                settings.NormalizeTrophyNotifications();
+                settings.NormalizeResolution();
                 return settings;
             }
         }
@@ -145,7 +62,6 @@ public sealed class AppSettingsStore
 
     public void Save(AppSettings settings)
     {
-        settings.NormalizeCheats();
         Directory.CreateDirectory(ConfigDirectory);
         File.WriteAllText(ConfigFile, JsonSerializer.Serialize(settings,
             new JsonSerializerOptions { WriteIndented = true }));
@@ -161,7 +77,7 @@ public sealed class ProcessResult
     public bool Success => ExitCode == 0;
 }
 
-public sealed record GamePadInfo(string Name, string Type, bool HasHaptics, bool HasMotion, bool HasTriggers);
+public sealed record GamePadInfo(string Name, string Type);
 
 public sealed class Backend
 {
@@ -177,10 +93,6 @@ public sealed class Backend
     private bool _stopping;
     private string _statusMessage = "Loading…";
     private bool _isBusy;
-    private int _buildChange;
-    public bool BuildChangeInProgress => Volatile.Read(ref _buildChange) != 0;
-    public bool TryBeginBuildChange() => !GameRunning && Interlocked.CompareExchange(ref _buildChange,1,0)==0;
-    public void EndBuildChange() => Interlocked.Exchange(ref _buildChange,0);
     private readonly AppSettingsStore _store = new();
 
     public event Action<bool>? GameRunningChanged;
@@ -197,7 +109,6 @@ public sealed class Backend
         StatusChanged?.Invoke();
     }
 
-
     public Backend() : this(FindRoot()) { }
 
     internal Backend(string root)
@@ -212,7 +123,6 @@ public sealed class Backend
     public AppSettings LoadSettings()
     {
         var settings = _store.Load();
-        if (settings.ControllerPrompts != 0 && settings.ControllerPrompts != 1) settings.ControllerPrompts = 0;
         _gamePath = settings.GamePath;
         return settings;
     }
@@ -229,42 +139,6 @@ public sealed class Backend
         File.Exists(Path.Combine(HybridDirectory, "AstroBot")) &&
         File.Exists(Path.Combine(HybridDirectory, "libs", "kyty_gpu.so")) &&
         File.Exists(Path.Combine(HybridDirectory, "libs", "libAstroHybridHost.prx"));
-
-    /// <summary>Build recorded by the last setup, or (null, null) before setup.</summary>
-    public (string? TitleId, string? Version) GameBuild()
-    {
-        try
-        {
-            var path = Path.Combine(HybridDirectory, "astrohybrid-game.json");
-            if (!File.Exists(path)) return (null, null);
-            using var document = JsonDocument.Parse(File.ReadAllText(path));
-            string? Get(string name) =>
-                document.RootElement.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
-                    ? value.GetString()
-                    : null;
-            return (Get("TitleId"), Get("Version"));
-        }
-        catch
-        {
-            return (null, null);
-        }
-    }
-
-    /// <summary>True when Tools/fsr4/build.sh staged the FidelityFX provider.</summary>
-    public bool Fsr4ProviderReady =>
-        File.Exists(Path.Combine(HybridDirectory, "fsr4", "libamd_fidelityfx_loader_vk.so")) &&
-        File.Exists(Path.Combine(HybridDirectory, "fsr4", "libamd_fidelityfx_upscaler_vk.so"));
-
-    /// <summary>True when the FSR 3.1 provider has been staged.</summary>
-    public bool Fsr3ProviderReady => File.Exists(
-        Path.Combine(HybridDirectory, "fsr3", "libamd_fidelityfx_fsr3_vk.so"));
-
-    internal string? InstalledFsr(string? requested) => requested switch
-    {
-        "fsr3" when Fsr3ProviderReady => "fsr3",
-        "fsr4" when Fsr4ProviderReady => "fsr4",
-        _ => null,
-    };
 
     // Keep ownership until output has drained and exit cleanup has completed.
     public bool GameRunning => _game is not null;
@@ -289,16 +163,42 @@ public sealed class Backend
         Action<string>? onLine = null, CancellationToken cancellationToken = default) =>
         await RunAsync(arguments, null, onLine, cancellationToken);
 
-    internal static string[] DisplayArguments(AppSettings settings) =>
-    [
-        "--env", "KYTY_GPU_WIDTH", settings.Width.ToString(CultureInfo.InvariantCulture),
-        "--env", "KYTY_GPU_HEIGHT", settings.Height.ToString(CultureInfo.InvariantCulture),
-        "--env", "KYTY_GPU_FULLSCREEN", settings.Fullscreen ? "1" : "0",
-    ];
+    internal static IEnumerable<string> RunArguments(AppSettings settings)
+    {
+        yield return "run";
+        yield return "--hybrid";
+        if (settings.DirectAudio)
+        {
+            yield return "--direct-audio";
+            if (!string.IsNullOrWhiteSpace(settings.AudioSink))
+            {
+                yield return "--audio-sink";
+                yield return settings.AudioSink.Trim();
+            }
+        }
+
+        foreach (var (name, value) in GameEnvironment(settings))
+        {
+            yield return "--env";
+            yield return name;
+            yield return value.ToString(CultureInfo.InvariantCulture);
+        }
+    }
+
+    // Only what the user can choose; astrohybrid.py holds the fixed defaults.
+    private static IEnumerable<(string Name, int Value)> GameEnvironment(AppSettings settings)
+    {
+        yield return ("KYTY_GPU_WIDTH", settings.Width);
+        yield return ("KYTY_GPU_HEIGHT", settings.Height);
+        yield return ("KYTY_GPU_FULLSCREEN", settings.Fullscreen ? 1 : 0);
+        yield return ("ASTROHYBRID_DS_WIRELESS_SPEAKER", settings.DsWirelessSpeaker ? 1 : 0);
+        yield return ("ASTROHYBRID_DS_WIRELESS_HAPTICS", settings.DsWirelessHaptics ? 1 : 0);
+        if (settings.GpuIndex >= 0) yield return ("KYTY_GPU_INDEX", settings.GpuIndex);
+        if (settings.Language >= 0) yield return ("ANYPS5_LANGUAGE", settings.Language);
+    }
 
     public void StartGame(AppSettings settings)
     {
-        if (BuildChangeInProgress) { SetStatus("Wait for the build installation to finish"); return; }
         if (GameRunning)
         {
             return;
@@ -316,224 +216,6 @@ public sealed class Backend
             return;
         }
 
-        try
-        {
-            ControllerPrompts.Sync(Root, settings.ControllerPrompts, null,
-                new[] { settings.GamePath }, line => GameOutput?.Invoke(line));
-        }
-        catch (Exception exception)
-        {
-            GameOutput?.Invoke($"Controller prompts skipped: {exception.Message}");
-        }
-
-        string executable = VariantName(settings);
-        if (settings.Fixed4K || settings.Fixed1080p)
-        {
-            try
-            {
-                string path = Path.Combine(HybridDirectory, executable);
-                executable = settings.Fixed4K
-                    ? AstroHybrid.App.Services.RenderResolutionPatcher.CreateScaled4KVariant(path, settings.RenderScalePercent)
-                    : AstroHybrid.App.Services.RenderResolutionPatcher.CreateFixed1080pVariant(path);
-            }
-            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
-            {
-                SetStatus($"Could not prepare the selected internal resolution. {ex.Message}");
-                return;
-            }
-        }
-
-        var arguments = new List<string>
-        {
-            Script, "run", "--hybrid", "--game", settings.GamePath, "--exe", executable,
-        };
-        if (settings.DirectAudio)
-        {
-            arguments.Add("--direct-audio");
-            if (!string.IsNullOrWhiteSpace(settings.AudioSink))
-            {
-                arguments.Add("--audio-sink");
-                arguments.Add(settings.AudioSink.Trim());
-            }
-        }
-        arguments.Add("--env");
-        arguments.Add("APS5_HOST_IMPORT_MIB");
-        arguments.Add("11264");
-        arguments.Add("--env");
-        arguments.Add("DISABLE_VK_LAYER_VALVE_steam_fossilize_1");
-        arguments.Add("1");
-        arguments.AddRange(DisplayArguments(settings));
-        WindowSizeOptions.RuntimeSize(settings.WindowSize, settings.Width, settings.Height,
-            out var windowWidth, out var windowHeight);
-        arguments.Add("--env");
-        arguments.Add(WindowSizeOptions.WidthVariable);
-        arguments.Add(windowWidth.ToString(CultureInfo.InvariantCulture));
-        arguments.Add("--env");
-        arguments.Add(WindowSizeOptions.HeightVariable);
-        arguments.Add(windowHeight.ToString(CultureInfo.InvariantCulture));
-        arguments.Add("--env");
-        arguments.Add("ASTROHYBRID_CONTROL_CENTRE_KEY");
-        arguments.Add(string.IsNullOrWhiteSpace(settings.ControlCentreKey) ? "F9" : settings.ControlCentreKey.Trim());
-        var centreButtons = new[] { "guide", "touchpad", "back", "start" };
-        var centreButton = (settings.ControlCentreButton ?? "guide").Trim().ToLowerInvariant();
-        arguments.Add("--env");arguments.Add("ASTROHYBRID_CONTROL_CENTRE_BUTTON");
-        arguments.Add(Array.IndexOf(centreButtons,centreButton)>=0?centreButton:"guide");
-        arguments.Add("--env");
-        arguments.Add("ASTROHYBRID_FPS_LIMIT");
-        arguments.Add(settings.FpsLimit > 0 ? settings.FpsLimit.ToString() : "unlimited");
-        arguments.Add("--env");
-        arguments.Add("KYTY_GPU_PRESENT_MODE");
-        arguments.Add(settings.VSync ? (settings.StrictVSync ? "Fifo" : "Mailbox") : "Immediate");
-        if (settings.GameSpeed)
-        {
-            arguments.Add("--env");
-            arguments.Add("ASTROHYBRID_GAME_SPEED");
-            arguments.Add("1");
-            if (settings.GameSpeedPercent is > 0 and < 100)
-            {
-                arguments.Add("--env");
-                arguments.Add("ASTROHYBRID_GAME_SPEED_PERCENT");
-                arguments.Add(settings.GameSpeedPercent.ToString());
-            }
-        }
-        if (InstalledFsr(settings.Fsr) is { } fsr)
-        {
-            arguments.Add("--env");
-            arguments.Add("ASTROHYBRID_FSR");
-            arguments.Add(fsr);
-        }
-        else {arguments.Add("--env");arguments.Add("ASTROHYBRID_FSR");arguments.Add("0");}
-        arguments.Add("--env");arguments.Add("ASTROHYBRID_PAD_MOTION");arguments.Add(settings.PadMotion ? "1" : "0");
-        if (!string.IsNullOrWhiteSpace(settings.OverlayMode))
-        {
-            arguments.Add("--env");
-            arguments.Add("ASTROHYBRID_OVERLAY");
-            arguments.Add(settings.OverlayMode);
-        }
-        settings.NormalizeCheats();
-        var build = GameBuild();
-        if (!string.IsNullOrWhiteSpace(build.TitleId))
-        {
-            arguments.Add("--env");
-            arguments.Add("ASTROHYBRID_GAME_TITLE_ID");
-            arguments.Add(build.TitleId);
-        }
-        if (!string.IsNullOrWhiteSpace(build.Version))
-        {
-            arguments.Add("--env");
-            arguments.Add("ASTROHYBRID_GAME_VERSION");
-            arguments.Add(build.Version);
-        }
-        arguments.Add("--env");
-        arguments.Add(CheatCatalog.Get(CheatId.JumpHeight).EnvironmentVariable);
-        arguments.Add(CheatCatalog.SavedText(CheatId.JumpHeight, settings.CheatJumpHeight));
-        arguments.Add("--env");
-        arguments.Add(CheatCatalog.Get(CheatId.InfiniteGlide).EnvironmentVariable);
-        arguments.Add(CheatCatalog.SavedText(CheatId.InfiniteGlide, settings.CheatInfiniteGlide));
-        arguments.Add("--env");
-        arguments.Add(CheatCatalog.Get(CheatId.InfiniteHealth).EnvironmentVariable);
-        arguments.Add(CheatCatalog.SavedText(CheatId.InfiniteHealth, settings.CheatInfiniteHealth));
-        arguments.Add("--env");
-        arguments.Add(CheatCatalog.Get(CheatId.MovementSpeed).EnvironmentVariable);
-        arguments.Add(CheatCatalog.SavedText(CheatId.MovementSpeed, settings.CheatMovementSpeed));
-        arguments.Add("--env");
-        arguments.Add(CheatCatalog.Get(CheatId.CoinMultiplier).EnvironmentVariable);
-        arguments.Add(CheatCatalog.SavedText(CheatId.CoinMultiplier, settings.CheatCoinMultiplier));
-        arguments.Add("--env");
-        arguments.Add(CheatCatalog.Get(CheatId.InfiniteAirJumps).EnvironmentVariable);
-        arguments.Add(CheatCatalog.SavedText(CheatId.InfiniteAirJumps, settings.CheatInfiniteAirJumps));
-        arguments.Add("--env");
-        arguments.Add(CheatCatalog.Get(CheatId.NoClip).EnvironmentVariable);
-        arguments.Add(CheatCatalog.SavedText(CheatId.NoClip, settings.CheatNoClip));
-        arguments.Add("--env");
-        arguments.Add(CheatCatalog.Get(CheatId.CoinMagnet).EnvironmentVariable);
-        arguments.Add(CheatCatalog.SavedText(CheatId.CoinMagnet, settings.CheatCoinMagnet));
-        if (settings.GpuIndex >= 0)
-        {
-            arguments.Add("--env");
-            arguments.Add("KYTY_GPU_INDEX");
-            arguments.Add(settings.GpuIndex.ToString());
-        }
-        if (settings.SkipIntro)
-        {
-            arguments.Add("--env");
-            arguments.Add("ASTROHYBRID_SKIP_INTRO");
-            arguments.Add("1");
-        }
-        // Disabling persistence must not erase a warm cache. Retain it
-        // so re-enabling persistence can reuse the previous cache.
-        arguments.Add("--env");
-        arguments.Add("ASTROHYBRID_SHADER_CACHE");
-        arguments.Add(settings.ShaderCache ? "1" : "0");
-        if (!settings.DrawPrep)
-        {
-            arguments.Add("--env");
-            arguments.Add("KYTY_DRAW_PREP");
-            arguments.Add("off");
-        }
-        arguments.Add("--env");arguments.Add("ASTROHYBRID_LOW_LATENCY");arguments.Add(settings.LowLatency ? "1" : "0");
-        arguments.Add("--env");arguments.Add("ASTROHYBRID_PRESENT_FILTER");arguments.Add(PresentationOptions.Filter(settings.PresentFilter));
-        if (!string.IsNullOrWhiteSpace(settings.ControllerPref) && settings.ControllerPref != "auto")
-        {
-            arguments.Add("--env");
-            arguments.Add("ASTROHYBRID_PAD_PREFER");
-            arguments.Add(settings.ControllerPref);
-        }
-        if (settings.RumblePercent != 100)
-        {
-            arguments.Add("--env");
-            arguments.Add("ASTROHYBRID_RUMBLE_SCALE");
-            arguments.Add(settings.RumblePercent.ToString());
-        }
-        arguments.Add("--env");
-        arguments.Add("ASTROHYBRID_RUMBLE_SWITCH_FLOOR");
-        arguments.Add(settings.RumbleSwitchBoost
-            ? (96 * settings.RumblePercent / 100).ToString()
-            : "0");
-        arguments.Add("--env");
-        arguments.Add("ASTROHYBRID_DS_WIRELESS_SPEAKER");
-        arguments.Add(settings.DsWirelessSpeaker ? "1" : "0");
-        arguments.Add("--env");
-        arguments.Add("ASTROHYBRID_DS_SPEAKER_VOLUME");
-        arguments.Add(Math.Clamp(settings.DsSpeakerVolume, 0, 100).ToString(System.Globalization.CultureInfo.InvariantCulture));
-        arguments.Add("--env");
-        arguments.Add("ASTROHYBRID_DS_WIRELESS_HAPTICS");
-        arguments.Add(settings.DsWirelessHaptics ? "1" : "0");
-        arguments.Add("--env");
-        arguments.Add("APS5_PAD_TRIGGER_STATE");
-        arguments.Add(settings.TriggerState ? "1" : "0");
-        if (settings.Language >= 0)
-        {
-            arguments.Add("--env");
-            arguments.Add("ANYPS5_LANGUAGE");
-            arguments.Add(settings.Language.ToString());
-        }
-        if (settings.CpPriority > 0)
-        {
-            arguments.Add("--env");
-            arguments.Add("KYTY_CP_PRIORITY");
-            arguments.Add(settings.CpPriority.ToString());
-        }
-        if (settings.Priority != "normal")
-        {
-            arguments.Add("--priority");
-            arguments.Add(settings.Priority);
-        }
-        foreach (var pair in TrophyNotificationOptions.Environment(settings.TrophyNotifications, settings.TrophyNotificationPosition,
-                     settings.TrophyNotificationDuration, settings.TrophyNotificationSize, settings.TrophyNotificationSound,
-                     settings.TrophyNotificationVolume))
-        {
-            arguments.Add("--env");
-            arguments.Add(pair.Key);
-            arguments.Add(pair.Value);
-        }
-        foreach (var pair in ParseEnv(settings.ExtraEnv))
-        {
-            arguments.Add("--env");
-            arguments.Add(pair.Key);
-            arguments.Add(pair.Value);
-        }
-
         var start = new ProcessStartInfo(Python)
         {
             WorkingDirectory = Root,
@@ -542,7 +224,8 @@ public sealed class Backend
             RedirectStandardError = true,
             CreateNoWindow = true,
         };
-        foreach (var argument in arguments)
+        start.ArgumentList.Add(Script);
+        foreach (var argument in RunArguments(settings))
         {
             start.ArgumentList.Add(argument);
         }
@@ -559,10 +242,6 @@ public sealed class Backend
             _game = process;
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
-            if (settings.HangWatchdog)
-            {
-                StartWatchdog();
-            }
             SetStatus("Running");
             GameRunningChanged?.Invoke(true);
             // An immediate exit cannot dispose the Process before the readers
@@ -571,7 +250,6 @@ public sealed class Backend
         }
         catch (Exception exception)
         {
-            StopWatchdog();
             try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
             catch { }
             _game = null;
@@ -597,7 +275,6 @@ public sealed class Backend
         }
         finally
         {
-            StopWatchdog();
             _stopping = false;
             _game = null;
             process.Dispose();
@@ -632,74 +309,27 @@ public sealed class Backend
 
     public IReadOnlyList<GamePadInfo> DetectGamePads()
     {
-        var result = new List<GamePadInfo>();
         try
         {
-            var devices = File.ReadAllText("/proc/bus/input/devices");
-            foreach (var block in devices.Split("\n\n", StringSplitOptions.RemoveEmptyEntries))
-            {
-                if (!block.Contains("js", StringComparison.Ordinal) ||
-                    !(block.Contains("Steam", StringComparison.OrdinalIgnoreCase) ||
-                      block.Contains("Controller", StringComparison.OrdinalIgnoreCase) ||
-                      block.Contains("Pad", StringComparison.OrdinalIgnoreCase) ||
-                      block.Contains("DualSense", StringComparison.OrdinalIgnoreCase) ||
-                      block.Contains("DualShock", StringComparison.OrdinalIgnoreCase) ||
-                      block.Contains("Xbox", StringComparison.OrdinalIgnoreCase)))
-                {
-                    continue;
-                }
-
-                var name = block.Split('\n')
-                    .FirstOrDefault(line => line.StartsWith("N: Name=", StringComparison.Ordinal));
-                if (name is null)
-                {
-                    continue;
-                }
-
-                var label = name.Replace("N: Name=", "").Trim('"');
-                var family = PadFamily(label);
-                result.Add(new GamePadInfo(
-                    label,
-                    family,
-                    family != "Generic",
-                    family is "PlayStation" or "Switch Pro",
-                    family == "PlayStation"));
-            }
+            return FindDualSensePads(File.ReadAllText("/proc/bus/input/devices"));
         }
-        catch
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            // /proc is optional outside Linux; the page simply shows no pads.
+            return [];
         }
+    }
 
-        return result
-            .GroupBy(pad => pad.Name, StringComparer.Ordinal)
-            .Select(group => group.First())
+    // The touchpad and motion sensors are separate entries of the same pad, without a joystick handler.
+    private static readonly Regex DualSenseEntry = new(
+        @"^I: .*Vendor=054c Product=(0ce6|0df2)\b.*\nN: Name=""(.*)""\n(?:.+\n)*?H: Handlers=.*\bjs\d",
+        RegexOptions.Multiline);
+
+    /// <summary>The DualSense controllers in the text of /proc/bus/input/devices.</summary>
+    internal static IReadOnlyList<GamePadInfo> FindDualSensePads(string devices) =>
+        DualSenseEntry.Matches(devices)
+            .Select(match => new GamePadInfo(match.Groups[2].Value,
+                match.Groups[1].Value == "0df2" ? "DualSense Edge" : "DualSense"))
             .ToList();
-    }
-
-    private static string PadFamily(string name)
-    {
-        if (name.Contains("DualSense", StringComparison.OrdinalIgnoreCase) ||
-            name.Contains("DualShock", StringComparison.OrdinalIgnoreCase) ||
-            name.Contains("PlayStation", StringComparison.OrdinalIgnoreCase))
-        {
-            return "PlayStation";
-        }
-
-        if (name.Contains("Switch", StringComparison.OrdinalIgnoreCase) ||
-            name.Contains("Nintendo", StringComparison.OrdinalIgnoreCase))
-        {
-            return "Switch Pro";
-        }
-
-        if (name.Contains("Xbox", StringComparison.OrdinalIgnoreCase) ||
-            name.Contains("X-Box", StringComparison.OrdinalIgnoreCase))
-        {
-            return "Xbox";
-        }
-
-        return "Generic";
-    }
 
     public string CpuName
     {
@@ -900,38 +530,6 @@ public sealed class Backend
         }
     }
 
-    /// <summary>True when the setup produced this runtime variant.</summary>
-    public bool HasVariant(string name) =>
-        File.Exists(Path.Combine(HybridDirectory, name));
-
-    /// <summary>
-    /// The variant the graphics choices ask for, falling back to one that exists.
-    /// The Windows setup prefers a soft-assert build so a command-buffer overflow
-    /// follows the engine's failure path; the same preference applies here.
-    /// </summary>
-    public string VariantName(AppSettings settings)
-    {
-        var nonRt = settings.Lighting == 0;
-        var ultrawide = settings.Ultrawide;
-        var candidates = (nonRt, ultrawide) switch
-        {
-            (true, true) => new[] { "AstroBot-NonRT-Ultrawide-SoftAssert", "AstroBot-NonRT-Ultrawide", "AstroBot-NonRT", "AstroBot" },
-            (true, false) => new[] { "AstroBot-NonRT-SoftAssert", "AstroBot-NonRT", "AstroBot" },
-            (false, true) => new[] { "AstroBot-Ultrawide", "AstroBot" },
-            _ => new[] { "AstroBot" },
-        };
-
-        foreach (var candidate in candidates)
-        {
-            if (HasVariant(candidate))
-            {
-                return candidate;
-            }
-        }
-
-        return "AstroBot";
-    }
-
     public string InstalledAt
     {
         get
@@ -1025,7 +623,10 @@ public sealed class Backend
         return (Read("prepare-anyps5.sh"), Read("prepare-kyty.sh"));
     }
 
-    /// <summary>Removes Build/RunHybrid. The game dump is never touched.</summary>
+    // The game writes its saves and trophies below the runtime.
+    private static readonly string[] UserDataDirectories = ["_sd_mem", "_sd", "_trophy"];
+
+    /// <summary>Removes Build/RunHybrid except the saves. The game dump is never touched.</summary>
     public bool RemoveRuntime()
     {
         try
@@ -1036,9 +637,15 @@ public sealed class Backend
                 return false;
             }
 
-            if (Directory.Exists(HybridDirectory))
+            var runtime = new DirectoryInfo(HybridDirectory);
+            if (runtime.Exists)
             {
-                Directory.Delete(HybridDirectory, true);
+                foreach (var entry in runtime.EnumerateFileSystemInfos())
+                {
+                    if (UserDataDirectories.Contains(entry.Name)) continue;
+                    if (entry is DirectoryInfo { LinkTarget: null } directory) directory.Delete(true);
+                    else entry.Delete();
+                }
             }
 
             _installSize = "";
@@ -1114,158 +721,12 @@ public sealed class Backend
         return new ProcessResult { ExitCode = process.ExitCode, Output = output.ToString() };
     }
 
-    private DateTime _lastOutput = DateTime.UtcNow;
-    private Timer? _watchdog;
-    private bool _hangReported;
-
     private void Emit(string? line)
     {
         if (line is not null)
         {
-            _lastOutput = DateTime.UtcNow;
             GameOutput?.Invoke(line);
         }
-    }
-
-    private void StartWatchdog()
-    {
-        StopWatchdog();
-        _hangReported = false;
-        _lastOutput = DateTime.UtcNow;
-        _watchdog = new Timer(_ => CheckHang(), null, TimeSpan.FromSeconds(120), TimeSpan.FromSeconds(30));
-    }
-
-    private void StopWatchdog()
-    {
-        _watchdog?.Dispose();
-        _watchdog = null;
-    }
-
-    /// <summary>
-    /// Launcher-side equivalent of the Windows hang watchdog: when the runtime has
-    /// produced no output for two minutes, write its stacks to Logs once.
-    /// </summary>
-    private void CheckHang()
-    {
-        var process = _game;
-        if (_hangReported || process is null)
-        {
-            return;
-        }
-        try { if (process.HasExited) return; }
-        catch (InvalidOperationException) { return; }
-
-        if ((DateTime.UtcNow - _lastOutput).TotalSeconds < 120)
-        {
-            return;
-        }
-
-        _hangReported = true;
-        var path = WriteHangReport(process);
-        GameOutput?.Invoke(path is null
-            ? "Hang watchdog: the game stopped producing output and no report could be written."
-            : $"Hang watchdog: no output for two minutes; report written to {path}");
-        if (ReferenceEquals(_game, process))
-            SetStatus("Hang watchdog: diagnostics recorded");
-    }
-
-    private string? WriteHangReport(Process process)
-    {
-        try
-        {
-            Directory.CreateDirectory(LogDirectory);
-            var path = Path.Combine(LogDirectory, $"hang-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
-            var report = new StringBuilder();
-            report.AppendLine($"pid {process.Id} at {DateTime.Now:O}");
-
-            var wchan = File.Exists($"/proc/{process.Id}/wchan")
-                ? File.ReadAllText($"/proc/{process.Id}/wchan").Trim()
-                : "?";
-            report.AppendLine($"wchan: {wchan}");
-
-            var tasks = Directory.Exists($"/proc/{process.Id}/task")
-                ? Directory.GetDirectories($"/proc/{process.Id}/task")
-                : Array.Empty<string>();
-            report.AppendLine($"threads: {tasks.Length}");
-
-            foreach (var task in tasks)
-            {
-                var tid = Path.GetFileName(task);
-                var stackPath = Path.Combine(task, "stack");
-                report.AppendLine($"-- thread {tid}");
-                if (File.Exists(stackPath))
-                {
-                    try
-                    {
-                        report.AppendLine(File.ReadAllText(stackPath));
-                    }
-                    catch (UnauthorizedAccessException)
-                    {
-                        report.AppendLine("(stack needs root)");
-                    }
-                }
-            }
-
-            // gdb gives real backtraces when it is installed.
-            try
-            {
-                var start = new ProcessStartInfo("gdb")
-                {
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                };
-                start.ArgumentList.Add("-p");
-                start.ArgumentList.Add(process.Id.ToString());
-                start.ArgumentList.Add("-batch");
-                start.ArgumentList.Add("-ex");
-                start.ArgumentList.Add("thread apply all bt");
-                report.AppendLine("-- gdb");
-                report.AppendLine(CollectDebuggerOutput(start, TimeSpan.FromSeconds(10)));
-            }
-            catch (Exception exception)
-            {
-                report.AppendLine($"-- gdb diagnostics failed: {exception.Message}");
-            }
-
-            File.WriteAllText(path, report.ToString());
-            return path;
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    // Capture both pipes concurrently: a full stderr pipe must not block gdb.
-    // Keep waiting for output within the same deadline as the process exit.
-    internal static string CollectDebuggerOutput(ProcessStartInfo start, TimeSpan timeout)
-    {
-        using var debugger = Process.Start(start);
-        if (debugger is null) return "(could not start debugger)";
-
-        var stdout = debugger.StandardOutput.ReadToEndAsync();
-        var stderr = debugger.StandardError.ReadToEndAsync();
-        var exit = debugger.WaitForExitAsync();
-        var complete = Task.WhenAll(stdout, stderr, exit);
-        if (!complete.Wait(timeout))
-        {
-            // In particular, do not leave a hung debugger attached to a game.
-            try { if (!debugger.HasExited) debugger.Kill(entireProcessTree: true); }
-            catch (Exception ex) when (ex is InvalidOperationException || ex is System.ComponentModel.Win32Exception)
-            {
-                return $"(debugger timed out; termination failed: {ex.Message})";
-            }
-
-            // Allow a short, bounded interval for termination and pipe drainage.
-            // A descendant may have inherited a pipe, so never wait indefinitely.
-            if (!complete.Wait(TimeSpan.FromSeconds(1)))
-                return "(debugger timed out; output incomplete)";
-            return "(debugger timed out)" + Environment.NewLine + stdout.Result + stderr.Result;
-        }
-
-        return $"(debugger exit {debugger.ExitCode})" + Environment.NewLine + stdout.Result + stderr.Result;
     }
 
     private static void Append(string? line, StringBuilder output, Action<string>? onLine)
@@ -1279,18 +740,6 @@ public sealed class Backend
         {
             output.AppendLine(line);
             onLine?.Invoke(line);
-        }
-    }
-
-    private static IEnumerable<KeyValuePair<string, string>> ParseEnv(string text)
-    {
-        foreach (var raw in text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            var index = raw.IndexOf('=');
-            if (index > 0)
-            {
-                yield return new KeyValuePair<string, string>(raw[..index].Trim(), raw[(index + 1)..].Trim());
-            }
         }
     }
 

@@ -214,7 +214,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
         subprocess.run([sys.executable, str(ROOT / "Tools" / "linux" / "make-run-hybrid.py")],
                        check=True)
         subprocess.run([sys.executable, str(ROOT / "Tools" / "linux" / "patch_game.py"),
-                        "--run", str(RUN_HYBRID), "--game", str(game)], check=True)
+                        "--run", str(RUN_HYBRID)], check=True)
     else:
         unwrap(game)
         relink(game, RUN, False)
@@ -222,24 +222,9 @@ def cmd_setup(args: argparse.Namespace) -> int:
     return 0
 
 
-def configure_hybrid_cache(env: dict[str, str]) -> None:
-    """Use the patched Kyty cache title fallback when running without its loader."""
-    if env.get("ASTROHYBRID_SHADER_CACHE") == "0":
-        # In the hybrid there is no Kyty title metadata. An empty fallback ID
-        # disables the normal persisted driver cache rather than deleting files.
-        env["ASTROHYBRID_CACHE_TITLE_ID"] = ""
-        env["KYTY_PROGRAM_CACHE"] = "0"
-        env["KYTY_SHADER_PRECOMPILE"] = "0"
-        env["KYTY_PIPELINE_JOURNAL"] = "0"
-        env["KYTY_PIPELINE_LIST"] = "0"
-        env["KYTY_PIPELINE_LIST_PREPARE"] = "0"
-    else:
-        env.setdefault("ASTROHYBRID_CACHE_TITLE_ID", TITLE_ID)
-
-
 def cmd_run(args: argparse.Namespace) -> int:
     run = RUN_HYBRID if args.hybrid else RUN
-    binary = run / (args.exe or "AstroBot")
+    binary = run / "AstroBot"
     if not binary.is_file():
         fail(f"{binary} is missing; run 'astrohybrid.py setup' first")
     if args.direct_audio:
@@ -254,18 +239,18 @@ def cmd_run(args: argparse.Namespace) -> int:
             except OSError:
                 pass
     env = os.environ.copy()
-    # Mods: a file under mods/ replaces the game file at the same path below /app0 (as Run-AstroHybrid.bat does).
-    if "APS5_PATH_OVERLAYS" not in env:
-        mods = ROOT / "mods"
-        if mods.is_dir():
-            env["APS5_PATH_OVERLAYS"] = f"/app0={mods}"
     if args.hybrid:
         env.setdefault("APS5_GPU_ENGINE", "kyty")
         env.setdefault("APS5_HOST_IMPORT_MIB", "11264")
         env.setdefault("APS5_PAD_TRIGGER_STATE", "1")
+        env.setdefault("ASTROHYBRID_PAD_MOTION", "1")
         env.setdefault("KYTY_GPU_HOST_MODULE", "libs/libAstroHybridHost.prx")
         env.setdefault("KYTY_GPU_WIDTH", "1920")
         env.setdefault("KYTY_GPU_HEIGHT", "1080")
+        env.setdefault("KYTY_GPU_PRESENT_MODE", "Mailbox")
+        env.setdefault("DISABLE_VK_LAYER_VALVE_steam_fossilize_1", "1")
+        # Without Kyty's loader there is no title metadata, and Kyty keeps no shader caches without an ID.
+        env.setdefault("ASTROHYBRID_CACHE_TITLE_ID", TITLE_ID)
         # Give the Kyty command-processor thread a physical core of its own (Linux patch 0002):
         # ~+11% in Sky Garden, which is bound by that thread. KYTY_CPU_RESERVE=off (or --env) opts out.
         env.setdefault("KYTY_CPU_RESERVE", "cp")
@@ -277,17 +262,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         env.setdefault("KYTY_UPLOAD_DMA_COMPUTE", "1")
     for name, value in args.env:
         env[name] = value
-    if args.hybrid:
-        configure_hybrid_cache(env)
     log(f"== launching {binary}" + (" (hybrid)" if args.hybrid else ""))
-    # Negative niceness (higher priority) needs privileges; without them the game
-    # still runs, just at the normal level.
-    increment = {"abovenormal": -5, "high": -10}.get(args.priority)
-    if increment is not None:
-        try:
-            os.nice(increment)
-        except OSError as error:
-            log(f"== could not raise priority to {args.priority} ({error}); continuing at the current level")
     os.chdir(run)
     os.execve(binary, [str(binary), *args.extra], env)
 
@@ -315,10 +290,6 @@ def main(argv: list[str]) -> int:
     p_run.add_argument("--direct-audio", action="store_true",
                        help="route the game's stream to the default sink, bypassing filter chains")
     p_run.add_argument("--audio-sink", default="", help="PipeWire sink name for --direct-audio")
-    p_run.add_argument("--exe", default="AstroBot",
-                       help="runtime variant to launch (AstroBot, AstroBot-NonRT, AstroBot-Ultrawide, ...)")
-    p_run.add_argument("--priority", choices=("normal", "abovenormal", "high"), default="normal",
-                       help="raise the game's scheduling priority (abovenormal/high may need privileges)")
     p_run.add_argument("extra", nargs=argparse.REMAINDER)
     p_run.set_defaults(func=cmd_run)
 

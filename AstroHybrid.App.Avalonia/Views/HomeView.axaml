@@ -3,18 +3,6 @@
              x:Class="AstroHybrid.App.Avalonia.Views.HomeView">
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <StackPanel Margin="0,0,0,30">
-      <Border Classes="heroCard" Margin="0,0,0,16">
-        <StackPanel Spacing="8">
-          <TextBlock Text="Previous builds" FontSize="18" />
-          <Button x:Name="ReleaseHistoryButton" Content="Load release history" Click="LoadReleaseHistory" />
-          <ComboBox x:Name="ReleaseHistoryBox" MaxDropDownHeight="280" />
-          <TextBlock x:Name="SelectedReleaseNotes" TextWrapping="Wrap" MaxHeight="80" />
-          <CheckBox x:Name="ConfirmBuildChange" Content="I backed up saves and want to replace this launcher/runtime." />
-          <Button x:Name="InstallReleaseButton" Content="Install selected build" Click="InstallSelectedRelease" />
-          <TextBlock Text="Older builds may not support current settings or saves. Close the game before installing." TextWrapping="Wrap" />
-        </StackPanel>
-      </Border>
-
       <!-- Hero -->
       <Border Classes="heroCard">
         <Grid ColumnDefinitions="*,Auto">
@@ -35,7 +23,7 @@
                 </StackPanel>
               </Border>
 
-              <Border x:Name="BuildBadge" Classes="versionBadge" Margin="12,0,0,0">
+              <Border Classes="versionBadge" Margin="12,0,0,0">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                   <Path Data="{StaticResource IconUpdate}" Width="12" Height="12"
                         Stretch="Uniform" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round"
@@ -43,20 +31,6 @@
                   <StackPanel>
                     <TextBlock Text="BUILD" Classes="badgeLabel" />
                     <TextBlock x:Name="BuildText" Classes="badgeValue" Text="—" />
-                  </StackPanel>
-                </StackPanel>
-              </Border>
-
-              <Border x:Name="AvailableBadge" Classes="versionBadge" Margin="12,0,0,0"
-                      IsVisible="False">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                  <Path Data="{StaticResource IconPackage}" Width="12" Height="12"
-                        Stretch="Uniform" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round"
-                        Stroke="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
-                  <StackPanel>
-                    <TextBlock Text="AVAILABLE" Classes="badgeLabel" />
-                    <TextBlock x:Name="AvailableText" Classes="badgeValue"
-                               Foreground="{DynamicResource AccentBrush}" Text="—" />
                   </StackPanel>
                 </StackPanel>
               </Border>
@@ -129,24 +103,6 @@
         </Border>
       </Grid>
 
-      <!-- What's new: only when a newer release with a Linux package exists. -->
-      <Border x:Name="NewsCard" Classes="newsCard" IsVisible="False">
-        <StackPanel>
-          <StackPanel Orientation="Horizontal" Spacing="6">
-            <TextBlock Text="WHAT'S NEW IN" Classes="section" Margin="0,0,0,10" />
-            <TextBlock x:Name="NewsVersion" Classes="section" Margin="0,0,0,10"
-                       Foreground="{DynamicResource AccentBrush}" />
-          </StackPanel>
-          <TextBlock x:Name="NewsNotes" Classes="body" TextWrapping="Wrap" Margin="0,4,0,0" />
-          <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,16,0,0">
-            <Button Theme="{StaticResource TextButton}" Content="Ignore for Now" Click="DismissUpdate" />
-            <Button x:Name="NewsUpdateButton" Theme="{StaticResource PrimaryButton}"
-                    Content="Update Now" MinWidth="120" MinHeight="36" FontSize="13"
-                    Click="InstallUpdate" />
-          </StackPanel>
-        </StackPanel>
-      </Border>
-
       <!-- Current graphics configuration -->
       <Border Classes="card">
         <StackPanel>
@@ -178,9 +134,6 @@
           <WrapPanel x:Name="InstalledActions" IsVisible="False">
             <Button Content="Graphics Settings" Margin="0,0,12,0" MinWidth="160"
                     Click="OpenGraphics" />
-            <Button x:Name="RtxButton" Content="RTX: OFF" Margin="0,0,12,0" MinWidth="140"
-                    Click="ToggleRayTracing"
-                    ToolTip.Tip="Toggles Ray Tracing between OFF (Non-RT faster lighting) and ON (Ray Tracing)" />
             <Button Content="Controller Settings" Margin="0,0,12,0" MinWidth="160"
                     Click="OpenController" />
             <Button Content="Installation" MinWidth="140" Click="OpenInstallation" />

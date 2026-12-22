@@ -1,7 +1,7 @@
 # AstroHybrid tuning — November 7, 2026
 
 Target: 40 FPS in Sky Garden, then 60. **40 FPS has not been achieved.**
-All changes remain opt-in. Do not infer gains from different scenes or isolated FPS readings.
+Do not infer gains from different scenes or isolated FPS readings.
 
 ## Kept: short-spin, raised-priority preparation workers
 
@@ -24,10 +24,8 @@ Keep six workers and two hot workers. Raising worker priority alone mostly moves
 preparation wait into CP idle wait: high-priority workers also spin while guest threads need CPUs.
 Shortening the spin alone did not help.
 
-The launcher enables this combination only with
-`ASTROHYBRID_DRAW_PREP_TUNING=1`. Absent/0 preserves previous behavior; explicit underlying
-environment variables override the profile. Four isolated launcher smoke tests verify these
-branches and the established AboveNormal process class without loading the game.
+`Run-AstroHybrid.bat` sets these spin times and worker priority 2 by default. Variables that are already set in the
+environment take precedence. `Tests/test_hybrid_launcher.py` checks this without loading the game.
 
 Two control/candidate/control triplets, 150 seconds each, PGO, same idle scene:
 

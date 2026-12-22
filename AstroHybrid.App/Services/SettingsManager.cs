@@ -29,8 +29,7 @@ namespace AstroHybrid.App.Services
             var parsed = TryLoadFile(_settingsPath) ?? TryLoadFile(_settingsPath + ".bak");
             if (parsed != null)
             {
-                parsed.NormalizeRumble();
-                parsed.NormalizeTrophyNotifications();
+                parsed.NormalizeResolution();
                 _cachedSettings = parsed;
                 return _cachedSettings;
             }

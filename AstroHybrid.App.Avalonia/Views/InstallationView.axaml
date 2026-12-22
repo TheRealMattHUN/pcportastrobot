@@ -45,7 +45,7 @@
       <Border x:Name="SizeCard" Classes="card">
         <StackPanel>
           <TextBlock Text="Installation Size" Classes="section" Margin="0,0,0,10" />
-          <TextBlock x:Name="SizeValue" Classes="body" FontSize="24" FontWeight="Bold"
+          <TextBlock x:Name="SizeValue" Classes="body" FontSize="24" LineHeight="32" FontWeight="Bold"
                      Foreground="{DynamicResource PrimaryLightBrush}" Text="—" />
         </StackPanel>
       </Border>
@@ -87,7 +87,7 @@
           <TextBlock Text="⚠ Danger Zone" Classes="section" Margin="0,0,0,10"
                      Foreground="{DynamicResource ErrorBrush}" />
           <TextBlock Classes="muted" Margin="0,0,0,10"
-                     Text="These actions are irreversible. Your original game dump will NOT be deleted." />
+                     Text="These actions are irreversible. Your original game dump and your saves will NOT be deleted." />
           <StackPanel Orientation="Horizontal" Spacing="10">
             <Button Content="Run Setup Again" Click="RunSetup" />
             <Button x:Name="RemoveButton" Content="Remove Runtime" Click="RemoveRuntime"

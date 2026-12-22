@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
 using Avalonia;
@@ -24,13 +23,11 @@ public partial class MainWindow : Window
     private const double WorkAreaMargin = 80;
 
     private readonly Backend _backend;
-    private readonly UpdateService _updates = new();
     private readonly AppSettings _settings;
     private readonly Dictionary<string, RadioButton> _nav;
     private readonly Dictionary<string, UserControl> _pages = new();
     private string _current = "Home";
     private bool _firstRunChecked;
-    private UpdateInfo? _update;
 
     public MainWindow()
     {
@@ -50,8 +47,6 @@ public partial class MainWindow : Window
             ["Home"] = NavHome,
             ["Graphics"] = NavGraphics,
             ["Controller"] = NavController,
-            ["Cheats"] = NavCheats,
-            ["Trophies"] = NavTrophies,
             ["Advanced"] = NavAdvanced,
             ["Installation"] = NavInstallation,
         };
@@ -64,55 +59,6 @@ public partial class MainWindow : Window
         Select("Home");
         SetInitialStatus();
         RefreshChrome();
-        _ = CheckUpdatesAsync();
-    }
-
-    /// <summary>
-    /// Mirrors the Windows launcher: read the release feed in the background and
-    /// offer the update only when it carries a Linux package. An offline or
-    /// failed check leaves the launcher on the BUILD badge.
-    /// </summary>
-    private async Task CheckUpdatesAsync()
-    {
-        UpdateInfo? info = null;
-        try
-        {
-            info = await _updates.CheckAsync();
-        }
-        catch
-        {
-            // No network, no update; the BUILD badge stays.
-        }
-
-        await Dispatcher.UIThread.InvokeAsync(() =>
-        {
-            _update = info;
-            UpdateButton.IsVisible = info is not null;
-            if (_pages.TryGetValue("Home", out var page) && page is HomeView home)
-            {
-                home.ShowUpdate(info);
-            }
-        });
-    }
-
-    private async void InstallUpdate(object? sender, RoutedEventArgs e)
-    {
-        if (_update is null || !_backend.TryBeginBuildChange())
-        {
-            return;
-        }
-
-        UpdateButton.IsEnabled = false;
-        try {
-        var ok = await _updates.DownloadAndApplyAsync(_update,
-            (progress, status) => Dispatcher.UIThread.Post(() => _backend.SetStatus(status, progress < 1)));
-        UpdateButton.IsEnabled = true;
-        if (ok)
-        {
-            UpdateButton.IsVisible = false;
-            _backend.SetStatus("Update installed — restart the launcher");
-        }
-        } finally { _backend.EndBuildChange(); UpdateButton.IsEnabled = true; }
     }
 
     /// <summary>
@@ -143,8 +89,6 @@ public partial class MainWindow : Window
         // Pages are built on first visit; the constructor only builds Home.
         "Graphics" => _pages.TryGetValue("Graphics", out var graphics) ? graphics : new GraphicsView(_backend, _settings),
         "Controller" => _pages.TryGetValue("Controller", out var controller) ? controller : new ControllerView(_backend, _settings),
-        "Cheats" => _pages.TryGetValue("Cheats", out var cheats) ? cheats : new CheatsView(_backend, _settings),
-        "Trophies" => _pages.TryGetValue("Trophies", out var trophies) ? trophies : new TrophiesView(_backend, _settings),
         "Advanced" => _pages.TryGetValue("Advanced", out var advanced) ? advanced : new AdvancedView(_backend, _settings),
         "Installation" => _pages.TryGetValue("Installation", out var installation) ? installation : new InstallationView(_backend, _settings),
         _ => _pages.TryGetValue("Home", out var home)
@@ -211,8 +155,6 @@ public partial class MainWindow : Window
     private void ShowHome(object? sender, RoutedEventArgs e) => Select("Home");
     private void ShowGraphics(object? sender, RoutedEventArgs e) => Select("Graphics");
     private void ShowController(object? sender, RoutedEventArgs e) => Select("Controller");
-    private void ShowCheats(object? sender, RoutedEventArgs e) => Select("Cheats");
-    private void ShowTrophies(object? sender, RoutedEventArgs e) => Select("Trophies");
     private void ShowAdvanced(object? sender, RoutedEventArgs e) => Select("Advanced");
     private void ShowInstallation(object? sender, RoutedEventArgs e) => Select("Installation");
 
@@ -226,25 +168,6 @@ public partial class MainWindow : Window
     {
         _backend.StopGame();
         RefreshChrome();
-    }
-
-    private void OpenReleasePage(object? sender, RoutedEventArgs e)
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo("xdg-open")
-            {
-                ArgumentList =
-                {
-                    "https://github.com/mitch030504/pcportastrobot-linux/releases",
-                },
-                UseShellExecute = false,
-            });
-        }
-        catch
-        {
-            _backend.SetStatus("Could not open the release page");
-        }
     }
 
     private void ApplyBestSettings(object? sender, RoutedEventArgs e)
@@ -261,8 +184,6 @@ public partial class MainWindow : Window
 
         _settings.Width = width;
         _settings.Height = height;
-        _settings.FpsLimit = 60;
-        _settings.GameSpeed = true;
         _settings.Fullscreen = width >= workArea.Width && height >= workArea.Height;
         _backend.SaveSettings(_settings);
 

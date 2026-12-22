@@ -71,27 +71,6 @@
             </StackPanel>
           </RadioButton>
 
-          <RadioButton x:Name="NavCheats" Theme="{StaticResource NavRadio}" GroupName="Nav"
-                       Click="ShowCheats" automation:AutomationProperties.Name="Cheats">
-            <StackPanel Orientation="Horizontal">
-              <Path Data="{StaticResource IconCheats}" Width="16" Height="16"
-                    Stretch="Uniform" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round"
-                    Stroke="{Binding $parent[RadioButton].Foreground}"
-                    Margin="0,0,12,0" VerticalAlignment="Center" />
-              <TextBlock Text="Cheats" VerticalAlignment="Center" />
-            </StackPanel>
-          </RadioButton>
-
-          <RadioButton x:Name="NavTrophies" Theme="{StaticResource NavRadio}" GroupName="Nav"
-                       Click="ShowTrophies" automation:AutomationProperties.Name="Trophies">
-            <StackPanel Orientation="Horizontal">
-              <Path Data="{StaticResource IconTrophies}" Width="16" Height="16" Stretch="Uniform"
-                    Fill="{Binding $parent[RadioButton].Foreground}"
-                    Margin="0,0,12,0" VerticalAlignment="Center" />
-              <TextBlock Text="Trophies" VerticalAlignment="Center" />
-            </StackPanel>
-          </RadioButton>
-
           <RadioButton x:Name="NavAdvanced" Theme="{StaticResource NavRadio}" GroupName="Nav"
                        Click="ShowAdvanced" automation:AutomationProperties.Name="Advanced">
             <StackPanel Orientation="Horizontal">
@@ -144,13 +123,6 @@
 
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10"
                       HorizontalAlignment="Right">
-            <Button x:Name="ReleaseLink" Theme="{StaticResource TextButton}"
-                    Content="View Release" IsVisible="False"
-                    VerticalAlignment="Center" Click="OpenReleasePage" />
-            <Button x:Name="UpdateButton" Theme="{StaticResource PrimaryButton}"
-                    Content="Update" MinWidth="120" MinHeight="48"
-                    FontSize="16" FontWeight="SemiBold" IsVisible="False"
-                    Click="InstallUpdate" />
             <Button x:Name="StopButton" Theme="{StaticResource SecondaryButton}"
                     Content="Stop" MinWidth="100" MinHeight="48"
                     IsVisible="False" Click="StopGame" />

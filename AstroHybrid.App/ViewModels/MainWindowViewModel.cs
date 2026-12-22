@@ -18,9 +18,6 @@ namespace AstroHybrid.App.ViewModels
         Home,
         GraphicsSettings,
         ControllerSettings,
-        CheatsSettings,
-        Trophies,
-        AdvancedSettings,
         Installation
     }
 
@@ -40,22 +37,14 @@ namespace AstroHybrid.App.ViewModels
         private InstallationState? _installationState;
         private HardwareInfo? _hardwareInfo;
         private ObservableCollection<ControllerInfo> _controllers = new();
-        private ControllerInfo? _selectedController;
         private bool _isLaunching;
         private bool _isLoading;
         private string _statusMessage = "";
-
-        // Update service
-        private UpdateService? _updateService;
-        private UpdateState _updateState = new();
-        private bool _showUpdateNotification = false;
 
         public static MainWindowViewModel? Current { get; private set; }
 
         // The game folder (the one with Run-AstroHybrid.bat).
         public string RootDirectory => _rootDirectory;
-        internal bool XessRuntimeInstalled => LauncherService.XessFolder(_rootDirectory) != null;
-        internal int EffectiveUpscale => Settings.Upscale == 3 && !XessRuntimeInstalled ? 0 : Settings.Upscale;
 
         public MainWindowViewModel(string rootDirectory)
         {
@@ -66,22 +55,12 @@ namespace AstroHybrid.App.ViewModels
             _hardwareDetector = new HardwareDetector();
             _controllerDetector = new ControllerDetector();
             _launcherService = new LauncherService(rootDirectory);
-            _updateService = new UpdateService(rootDirectory, _settingsManager);
 
             _installationManager.StatusChanged += msg => StatusMessage = msg;
             _installationManager.ProgressChanged += pct => { /* could show progress */ };
 
-            _updateService.StateChanged += OnUpdateStateChanged;
-            _updateService.DownloadProgressChanged += (progress, status) =>
-            {
-                UpdateState.DownloadProgress = progress;
-                UpdateState.DownloadStatus = status;
-                OnPropertyChanged(nameof(UpdateState));
-            };
-            _updateService.StatusChanged += msg => StatusMessage = msg;
-
             NavigateCommand = new RelayCommand<LauncherPage>(page => CurrentPage = page);
-            LaunchGameCommand = new RelayCommand(async () => await LaunchGameAsync(), () => !IsLaunching && !IsBuildChangeActive);
+            LaunchGameCommand = new RelayCommand(async () => await LaunchGameAsync(), () => !IsLaunching);
             ApplyBestSettingsCommand = new RelayCommand(ApplyBestSettings);
             OpenSupportCommand = new RelayCommand(() => OpenLink(SupportUrl));
             OpenContributeCommand = new RelayCommand(() => OpenLink(ContributeUrl));
@@ -93,15 +72,6 @@ namespace AstroHybrid.App.ViewModels
             ExportSupportLogsCommand = new RelayCommand(ExportSupportLogs);
             ChangeInstallLocationCommand = new RelayCommand(async () => await ChangeInstallLocationAsync());
             UninstallCommand = new RelayCommand(async () => await UninstallAsync());
-
-            // Update commands
-            CheckForUpdatesCommand = new RelayCommand(async () => await CheckForUpdatesAsync(true));
-             DownloadUpdateCommand = new RelayCommand(async () => await DownloadAndInstallUpdateAsync(), () => HasUpdateAction && !UpdateState.IsDownloading && !UpdateState.IsInstalling);
-            IgnoreUpdateCommand = new RelayCommand(IgnoreUpdate);
-            DismissUpdateNotificationCommand = new RelayCommand(() => ShowUpdateNotification = false);
-            RestartToUpdateCommand = new RelayCommand(async () => await RestartToUpdateAsync(), () => UpdateState.IsReadyToRestart);
-            LoadReleaseHistoryCommand = new RelayCommand(async () => await LoadReleaseHistoryAsync());
-            InstallSelectedReleaseCommand = new RelayCommand(async () => await InstallSelectedReleaseAsync());
 
             _ = InitializeAsync();
         }
@@ -198,31 +168,6 @@ namespace AstroHybrid.App.ViewModels
             set => SetProperty(ref _controllers, value);
         }
 
-        public ControllerInfo? SelectedController
-        {
-            get => _selectedController;
-            set => SetProperty(ref _selectedController, value);
-        }
-
-        public UpdateState UpdateState
-        {
-            get => _updateState;
-            set => SetProperty(ref _updateState, value);
-        }
-
-        public bool HasUpdateAction => (UpdateState.UpdateAvailable || UpdateState.IgnoredUpdate != null) && !UpdateState.IsReadyToRestart;
-
-        // The update is downloaded and unpacked: the banner and the dock show "Restart launcher".
-        public bool IsUpdateReady => UpdateState.IsReadyToRestart;
-
-        public bool HasIgnoredUpdate => !UpdateState.UpdateAvailable && UpdateState.IgnoredUpdate != null;
-
-        public bool ShowUpdateNotification
-        {
-            get => _showUpdateNotification;
-            set => SetProperty(ref _showUpdateNotification, value);
-        }
-
         public bool IsLaunching
         {
             get => _isLaunching;
@@ -254,7 +199,7 @@ namespace AstroHybrid.App.ViewModels
         public ICommand LaunchGameCommand { get; }
         public ICommand ApplyBestSettingsCommand { get; }
 
-        // "Fund me" card in the sidebar and the "help the project" banner on the Overview page.
+        // The upstream project's links.
         public const string SupportUrl = "https://ko-fi.com/justhappyguy";
         public const string ContributeUrl = "https://github.com/imnotsharingmyname/pcportastrobot";
         public ICommand OpenSupportCommand { get; }
@@ -280,13 +225,6 @@ namespace AstroHybrid.App.ViewModels
         public ICommand ExportSupportLogsCommand { get; }
         public ICommand ChangeInstallLocationCommand { get; }
         public ICommand UninstallCommand { get; }
-
-        // Update commands
-        public ICommand CheckForUpdatesCommand { get; }
-        public ICommand DownloadUpdateCommand { get; }
-        public ICommand IgnoreUpdateCommand { get; }
-        public ICommand DismissUpdateNotificationCommand { get; }
-        public ICommand RestartToUpdateCommand { get; }
 
         private async Task InitializeAsync()
         {
@@ -317,14 +255,6 @@ namespace AstroHybrid.App.ViewModels
                     ApplyBestSettings();
                 }
 
-                Settings.NormalizeResolution();
-                ResolveAutoGraphics();
-                bool fsrFrameGen = LauncherService.FsrFrameGenRuntimeAvailable(_rootDirectory);
-                if (HardwareInfo != null)
-                    Settings.Sanitize(HardwareInfo.SupportsDlss, HardwareInfo.SupportsFrameGeneration, HardwareInfo.SupportsReflex, HardwareInfo.MaxFrameGenMultiplier, fsrFrameGen,
-                                      HardwareInfo.SupportsXess);
-                else
-                    Settings.Sanitize(supportsFsrFrameGen: fsrFrameGen);
                 _settingsManager.Save(Settings);
 
                 StatusMessage = InstallationState?.IsInstalled == true ? "Ready" : "Setup required";
@@ -364,27 +294,12 @@ namespace AstroHybrid.App.ViewModels
             {
                 IsLoading = false;
             }
-
-            // Auto-check for updates in background (after UI is responsive), never when launched by RecompLauncher
-            if (Settings.AutoCheckUpdates && Environment.GetEnvironmentVariable("RECOMPLAUNCHER") != "1")
-            {
-                _ = CheckForUpdatesAfterStartupAsync();
-            }
-        }
-
-        private async Task CheckForUpdatesAfterStartupAsync()
-        {
-            await Task.Delay(3000); // Let the UI settle before checking.
-            await CheckForUpdatesAsync();
         }
 
         private async Task LaunchGameAsync()
         {
-            if (IsLaunching || IsBuildChangeActive)
-            {
-                StatusMessage = "Finish changing builds and restart the launcher before playing";
+            if (IsLaunching)
                 return;
-            }
             if (InstallationState?.IsInstalled != true)
             {
                 MessageBox.Show("Please complete the setup first.", "AstroHybrid", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -401,20 +316,7 @@ namespace AstroHybrid.App.ViewModels
             {
                 if (!await EnsureGameLinkAsync())
                     return;
-                // Determine which launcher to use based on settings
-                int exitCode;
-                if (Settings.FrameGenMode != 0)
-                {
-                    exitCode = await _launcherService.LaunchGameAsync(Settings, HardwareInfo);
-                }
-                else if (Settings.Upscale != 0)
-                {
-                    exitCode = await _launcherService.LaunchGameAsync(Settings, HardwareInfo);
-                }
-                else
-                {
-                    exitCode = await _launcherService.LaunchGameAsync(Settings, HardwareInfo);
-                }
+                int exitCode = await _launcherService.LaunchGameAsync(Settings, HardwareInfo);
 
                 StatusMessage = exitCode == 0 ? "Game exited normally" : $"Game exited with code {exitCode}";
                 if (exitCode != 0)
@@ -442,98 +344,38 @@ namespace AstroHybrid.App.ViewModels
         {
             if (HardwareInfo == null) return;
 
-            var best = PickBestSettings(HardwareInfo);
-
-            Settings.Lighting = 0; // Faster lighting
-            Settings.Fps = 0; // 30 FPS steady
-            Settings.Speed = 0; // 100% real-time
-            Settings.Size = best.Size;
-            Settings.Ultrawide = best.Ultrawide;
+            Settings.Size = HardwareDetector.RecommendResolution(HardwareInfo);
             Settings.Fullscreen = true;
-            Settings.Upscale = best.Upscale;
-            Settings.FrameGenMode = best.FrameGen;
-            Settings.FrameGenTarget = best.Target;
-            Settings.LowLatency = best.LowLatency;
-            Settings.UpscaleAuto = true;
-            Settings.FrameGenAuto = true;
-            Settings.Controller = 0; // Auto
-            Settings.RumblePercent = 70; // Medium
-            Settings.Rumble = RumbleSetting.ToLegacyIndex(70);
 
             _settingsManager.Save(Settings);
             StatusMessage = "Applied best settings for this PC";
         }
 
-        // Graphics page "Auto": the upscaler and frame generation the selected card supports best.
-        // Called at start-up and when the card, resolution or choice changes.
-        public void ResolveAutoGraphics()
-        {
-            if (HardwareInfo == null) return;
-            var best = PickBestSettings(HardwareInfo);
-            if (Settings.UpscaleAuto)
-                Settings.Upscale = HardwareDetector.RecommendUpscaler(HardwareInfo, Settings.Size, XessRuntimeInstalled);
-            if (Settings.FrameGenAuto)
-            {
-                bool wasOff = Settings.FrameGenMode == 0;
-                Settings.FrameGenMode = Settings.Upscale != 1 ? 0 : best.FrameGen;
-                if (wasOff && Settings.FrameGenMode != 0) Settings.FrameGenTarget = best.Target;
-            }
-            if (Settings.Upscale != 1) Settings.FrameGenMode = 0;
-            // AMD FSR frame generation is the other frame generator: off while NVIDIA's is on.
-            if (Settings.FrameGenMode != 0) Settings.FsrFrameGen = false;
-        }
-
-        // Restore Defaults on the Graphics page: graphics only. Controller, language, game folder and
-        // advanced (system) options stay as they are.
+        // Restore Defaults on the Graphics page: graphics only. The controller, language and game folder settings stay.
         public void RestoreGraphicsDefaults()
         {
             if (HardwareInfo == null) return;
-            var defaults = new AppSettings();
-            var best = PickBestSettings(HardwareInfo);
-            Settings.Lighting = defaults.Lighting;
-            Settings.Fps = defaults.Fps;
-            Settings.Size = best.Size;
-            Settings.Ultrawide = best.Ultrawide;
-            Settings.Fullscreen = defaults.Fullscreen;
-            Settings.WindowSize = defaults.WindowSize;
-            Settings.VSync = defaults.VSync;
-            Settings.Overlay = defaults.Overlay;
-            Settings.DlssQuality = defaults.DlssQuality;
-            Settings.PresentFilter = defaults.PresentFilter;
-            Settings.DlssPreset = defaults.DlssPreset;
-            Settings.UpscalerViewCache = defaults.UpscalerViewCache;
-            Settings.DlssgDisplayFit = defaults.DlssgDisplayFit;
-            Settings.DlssgDisplayCap = defaults.DlssgDisplayCap;
             Settings.Gpu = -1;
             HardwareInfo.SelectGpu(-1);
-            best = PickBestSettings(HardwareInfo);
-            Settings.UpscaleAuto = true;
-            Settings.FrameGenAuto = true;
-            Settings.Upscale = best.Upscale;
-            Settings.FrameGenMode = best.FrameGen;
-            Settings.FrameGenTarget = best.Target;
-            Settings.LowLatency = best.LowLatency;
+            Settings.Size = HardwareDetector.RecommendResolution(HardwareInfo);
+            Settings.Fullscreen = true;
             _settingsManager.Save(Settings);
             StatusMessage = "Graphics settings restored to the defaults for this PC";
             OnPropertyChanged(nameof(HardwareInfo));
             OnPropertyChanged(nameof(Settings));
         }
 
-        internal (int Size, bool Ultrawide, int Upscale, int FrameGen, int Target, bool LowLatency) BestSettingsFor(HardwareInfo pc) => PickBestSettings(pc);
-
         private void RefreshControllers()
         {
             _ = RefreshControllersAsync();
         }
 
-        // The controller choice stays the user's (Auto lets the game pick the pad that is pressed).
         private async Task RefreshControllersAsync()
         {
             var detected = await Task.Run(() => _controllerDetector.DetectControllers());
             Controllers.Clear();
             foreach (var c in detected)
                 Controllers.Add(c);
-
         }
 
         // A moved or disconnected dump leaves Build\RunHybrid\app0 pointing nowhere, and the game then stops at
@@ -743,207 +585,6 @@ namespace AstroHybrid.App.ViewModels
             }
         }
 
-        // Best settings logic (ported from AstroBotLauncher.cs)
-        private (int Size, bool Ultrawide, int Upscale, int FrameGen, int Target, bool LowLatency) PickBestSettings(HardwareInfo pc)
-        {
-            int size = HardwareDetector.RecommendResolution(pc);
-            var best = (Size: size, Ultrawide: AppSettings.GetAspectRatio(size) != 16,
-                        Upscale: 0, FrameGen: 0, Target: 2, LowLatency: false);
-
-            best.Upscale = HardwareDetector.RecommendUpscaler(pc, best.Size, XessRuntimeInstalled);
-            best.LowLatency = pc.RtxSeries >= 20;
-
-            if (pc.RtxSeries >= 40)
-            {
-                best.FrameGen = 1; // Auto
-                int goal = pc.RtxSeries >= 50 && pc.RefreshRate >= 120 ? 120 :
-                          pc.RtxSeries >= 50 && pc.RefreshRate >= 90 ? 90 : 60;
-                var targetValues = new[] { 0, 50, 60, 90, 120, 144, 165 };
-                best.Target = Array.IndexOf(targetValues, goal);
-                if (best.Target < 0) best.Target = 2;
-            }
-
-            return best;
-        }
-
-        // Update service event handlers
-        internal static bool BuildChangeBlocksLaunch(UpdateState state) =>
-            state.IsDownloading || state.IsInstalling || state.IsReadyToRestart;
-
-        private bool IsBuildChangeActive => _releaseOperation || BuildChangeBlocksLaunch(UpdateState) ||
-            _updateService?.HasPendingUpdate == true;
-
-        private void OnUpdateStateChanged(UpdateState state)
-        {
-            UpdateState = state;
-
-            // Show notification when update becomes available
-            if (state.UpdateAvailable && state.LatestUpdate != null && !state.IsChecking)
-            {
-                // Don't show if user dismissed or if we're currently downloading/installing
-                if (!ShowUpdateNotification && !state.IsDownloading && !state.IsInstalling)
-                {
-                    ShowUpdateNotification = true;
-                }
-            }
-            else if (!state.UpdateAvailable && !state.IsBusy && !state.IsReadyToRestart)
-            {
-                ShowUpdateNotification = false;
-            }
-            // Keep the banner (and its progress line) on screen for the whole update.
-            if (state.IsBusy || state.IsReadyToRestart)
-            {
-                ShowUpdateNotification = true;
-            }
-
-            // Refresh command states
-            OnPropertyChanged(nameof(UpdateState));
-            OnPropertyChanged(nameof(HasUpdateAction));
-            OnPropertyChanged(nameof(HasIgnoredUpdate));
-            OnPropertyChanged(nameof(IsUpdateReady));
-            (DownloadUpdateCommand as RelayCommand)?.RaiseCanExecuteChanged();
-            (RestartToUpdateCommand as RelayCommand)?.RaiseCanExecuteChanged();
-            (LaunchGameCommand as RelayCommand)?.RaiseCanExecuteChanged();
-        }
-
-        private async Task CheckForUpdatesAsync(bool forceCheck = false)
-        {
-            if (_updateService == null) return;
-
-            if (!forceCheck && Settings.AutoCheckUpdates == false)
-            {
-                return;
-            }
-
-            await _updateService.CheckForUpdatesAsync(forceCheck);
-        }
-
-        private async Task DownloadAndInstallUpdateAsync()
-        {
-            if (_releaseOperation || _updateService == null || UpdateState.IsDownloading || UpdateState.IsInstalling || UpdateState.IsReadyToRestart) return;
-            if (IsLaunching || _launcherService.IsGameRunning()) { StatusMessage = "Close Astro Bot before updating"; return; }
-
-            var updateInfo = UpdateState.LatestUpdate ?? UpdateState.IgnoredUpdate;
-            if (updateInfo == null) return;
-            ShowUpdateNotification = true;
-
-            _releaseOperation = true;
-            try
-            {
-                // Download the update
-                var downloadSuccess = await _updateService.DownloadUpdateAsync(updateInfo);
-                if (!downloadSuccess)
-                {
-                    return;
-                }
-
-                // Install the update
-                var installSuccess = await _updateService.InstallUpdateAsync(updateInfo);
-                if (installSuccess)
-                {
-                    // The banner now shows "Restart launcher" (RestartToUpdateAsync finishes the update).
-                    // Clear ignored version since we updated
-                    var settings = _settingsManager.Load();
-                    settings.IgnoredUpdateVersion = null;
-                    _settingsManager.Save(settings);
-                }
-            }
-            finally { _releaseOperation = false; }
-        }
-
-        public ObservableCollection<UpdateInfo> ReleaseHistory { get; } = new();
-        private UpdateInfo? _selectedRelease;
-        public UpdateInfo? SelectedRelease { get => _selectedRelease; set => SetProperty(ref _selectedRelease, value); }
-        public ICommand LoadReleaseHistoryCommand { get; }
-        public ICommand InstallSelectedReleaseCommand { get; }
-        private bool _releaseOperation;
-
-        private async Task LoadReleaseHistoryAsync()
-        {
-            if (_releaseOperation || _updateService == null) return;
-            _releaseOperation = true;
-            try {
-                StatusMessage = "Loading previous releases...";
-                var releases = await _updateService.GetReleaseHistoryAsync();
-                ReleaseHistory.Clear();
-                foreach (var release in releases) ReleaseHistory.Add(release);
-                SelectedRelease = ReleaseHistory.FirstOrDefault();
-                StatusMessage = releases.Count == 0 ? "No Windows releases found" : "Choose a release, then install it";
-            } catch (Exception error) { StatusMessage = "Release list failed: " + error.Message; }
-            finally { _releaseOperation = false; }
-        }
-
-        private async Task InstallSelectedReleaseAsync()
-        {
-            var release = SelectedRelease;
-            if (_releaseOperation || _updateService == null || release == null || UpdateState.IsDownloading || UpdateState.IsInstalling || UpdateState.IsReadyToRestart) return;
-            if (IsLaunching || _launcherService.IsGameRunning()) { StatusMessage = "Close Astro Bot before changing builds"; return; }
-            if (UpdateService.IsManagedByRecompLauncher()) { StatusMessage = "Change builds through RecompLauncher for this managed installation"; return; }
-            if (MessageBox.Show($"Install {release.ReleaseName}?\n\nThis replaces the launcher and runtime after restart. Your game dump and saves are retained. Older builds may not support your current settings or saves. Back up saves before downgrading.",
-                "Change AstroHybrid build", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-            _releaseOperation = true;
-            try {
-                ShowUpdateNotification = true;
-                if (await _updateService.DownloadUpdateAsync(release)) await _updateService.InstallUpdateAsync(release);
-            } finally { _releaseOperation = false; }
-        }
-
-        private async Task RestartToUpdateAsync()
-        {
-            if (_updateService == null) return;
-            if (IsLaunching || _launcherService.IsGameRunning())
-            {
-                MessageBox.Show("Close Astro Bot first, then press Restart launcher to finish the update.",
-                    "AstroHybrid", MessageBoxButton.OK, MessageBoxImage.Information);
-                return;
-            }
-            try
-            {
-                await _updateService.RestartToApplyUpdateAsync();
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"The update could not be finished: {ex.Message}\n\nPress Update to download it again.",
-                    "AstroHybrid", MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
-        }
-
-        private void IgnoreUpdate()
-        {
-            if (UpdateState.LatestUpdate != null)
-            {
-                _updateService?.IgnoreVersion(UpdateState.LatestUpdate.Version);
-                ShowUpdateNotification = false;
-                UpdateState.IgnoredVersion = UpdateState.LatestUpdate.Version;
-                UpdateState.IgnoredUpdate = UpdateState.LatestUpdate;
-                UpdateState.LatestUpdate = null;
-                UpdateState.UpdateAvailable = false;
-                OnPropertyChanged(nameof(UpdateState));
-                OnPropertyChanged(nameof(HasUpdateAction));
-                OnPropertyChanged(nameof(HasIgnoredUpdate));
-            }
-        }
-
-        private void RestartLauncher()
-        {
-            try
-            {
-                var exePath = System.Reflection.Assembly.GetExecutingAssembly().Location;
-                var psi = new ProcessStartInfo
-                {
-                    FileName = exePath,
-                    UseShellExecute = true
-                };
-                Process.Start(psi);
-                System.Windows.Application.Current.Shutdown();
-            }
-            catch
-            {
-                // Fallback: just close
-                System.Windows.Application.Current.Shutdown();
-            }
-        }
-
         private string DescribeExitFailure(int exitCode)
         {
             string logSnippet = "";
@@ -991,7 +632,7 @@ namespace AstroHybrid.App.ViewModels
             if (exitCode == -1073741511)
             {
                 return "A DLL entry point was not found at startup (0xC0000139). This usually happens when files from different AstroHybrid releases are mixed together or an outdated Visual C++ / system DLL is loaded. " +
-                       "Extract the latest AstroHybrid release into a clean folder (keep Build\\RunHybrid\\_sd_mem for your saves), install the latest Microsoft Visual C++ 2015-2022 Redistributable (x64), and run 'Rebuild Installation'.";
+                       "Extract the AstroHybrid release again into a clean folder (keep Build\\RunHybrid\\_sd_mem for your saves), install the latest Microsoft Visual C++ 2015-2022 Redistributable (x64), and run 'Rebuild Installation'.";
             }
             return "";
         }
@@ -1070,9 +711,9 @@ namespace AstroHybrid.App.ViewModels
                 return "Windows could not allocate the guest's direct-memory backing store. This is system commit/page-file pressure, not GPU VRAM. Enable a system-managed paging file on a drive with enough free space, close memory-heavy applications, then restart the game. Do not delete game files or saves.";
             }
             if (Has("VK_ERROR_DEVICE_LOST") || Has("ErrorDeviceLost"))
-                return "Vulkan reported device loss. This can come from a driver reset or an invalid GPU workload; the exit code does not prove VRAM exhaustion. Please attach both run logs. Try Frame Generation off and disable third-party GPU overlays when reproducing.";
+                return "Vulkan reported device loss. This can come from a driver reset or an invalid GPU workload; the exit code does not prove VRAM exhaustion. Please attach both run logs. Disable third-party GPU overlays when reproducing.";
             if (Has("ErrorOutOfDeviceMemory") || Has("failed to create image") || Has("allocate sparse image memory failed"))
-                return "Vulkan could not allocate GPU resources. This can involve the device budget, allocation limits or system backing memory even when Task Manager shows free VRAM. Try a lower resolution and Frame Generation off; attach both run logs if it persists.";
+                return "Vulkan could not allocate GPU resources. This can involve the device budget, allocation limits or system backing memory even when Task Manager shows free VRAM. Try a lower resolution; attach both run logs if it persists.";
             if (Has("VK_EXT_mesh_shader") || Has("meshShader"))
             {
                 wholeMessage = true;

@@ -15,42 +15,38 @@ namespace AstroHybrid.App.Tests
             Directory.CreateDirectory(Path.Combine(_root, "PipelineLists"));
             File.WriteAllText(ShaderPrep.ListPath(_root), "list");
             File.WriteAllText(Path.Combine(_root, "AstroBot.exe"), "standard");
-            File.WriteAllText(Path.Combine(_root, "AstroBot-NonRT-SoftAssert.exe"), "nonrt");
         }
 
-        private static Dictionary<string, string> Variables(string gpu = "GPU-A", string exe = "AstroBot.exe") =>
+        private static Dictionary<string, string> Variables(string gpu = "GPU-A") =>
             new Dictionary<string, string>
             {
                 ["ANYPS5_GPU"] = gpu,
-                ["ASTROHYBRID_EXE"] = exe,
                 ["ASTROHYBRID_SHADER_PREP"] = "1",
-                ["ASTROHYBRID_SHADER_LIST"] = "1",
-                ["ASTROHYBRID_SHADER_CACHE"] = "1"
+                ["ASTROHYBRID_SHADER_LIST"] = "1"
             };
 
         [Fact]
-        public void SelectedExecutableAndGpuInvalidateMarker()
+        public void ExecutableAndGpuInvalidateMarker()
         {
             var settings = Variables();
-            Assert.Equal(Path.Combine(_root, "AstroBot.exe"), ShaderPrep.ExecutablePath(_root, settings));
+            Assert.Equal(Path.Combine(_root, "AstroBot.exe"), ShaderPrep.ExecutablePath(_root));
             Assert.True(ShaderPrep.Needed(_root, settings));
             ShaderPrep.MarkDone(_root, settings);
             Assert.False(ShaderPrep.Needed(_root, settings));
             Assert.True(ShaderPrep.Needed(_root, Variables("GPU-B")));
-            Assert.True(ShaderPrep.Needed(_root, Variables(exe: "AstroBot-NonRT-SoftAssert.exe")));
             File.AppendAllText(Path.Combine(_root, "AstroBot.exe"), "changed");
             Assert.True(ShaderPrep.Needed(_root, settings));
         }
 
         [Fact]
-        public void DisabledCacheAndMissingSelectedExecutableSkipPreparation()
+        public void DisabledPreparationAndMissingExecutableSkipIt()
         {
             var settings = Variables();
-            settings["ASTROHYBRID_SHADER_CACHE"] = "0";
+            settings["ASTROHYBRID_SHADER_PREP"] = "0";
             Assert.False(ShaderPrep.Needed(_root, settings));
-            settings["ASTROHYBRID_SHADER_CACHE"] = "1";
-            settings["ASTROHYBRID_EXE"] = "missing.exe";
-            Assert.Null(ShaderPrep.ExecutablePath(_root, settings));
+            settings["ASTROHYBRID_SHADER_PREP"] = "1";
+            File.Delete(Path.Combine(_root, "AstroBot.exe"));
+            Assert.Null(ShaderPrep.ExecutablePath(_root));
             Assert.False(ShaderPrep.Needed(_root, settings));
         }
 
@@ -63,7 +59,6 @@ namespace AstroHybrid.App.Tests
                 ["KYTY_GPU_HEIGHT"] = "1080",
                 ["KYTY_GPU_PRESENT_MODE"] = "Immediate",
                 ["KYTY_CP_PRIORITY"] = "2",
-                ["ASTROHYBRID_FPS_LIMIT"] = "60",
                 ["Path"] = @"C:\Windows"
             };
 
@@ -83,7 +78,6 @@ namespace AstroHybrid.App.Tests
             presentation["KYTY_GPU_FULLSCREEN"] = "1";
             presentation["KYTY_CP_PRIORITY"] = "1";
             presentation["KYTY_SUBMIT_WAIT_BEFORE_SIGNAL"] = "1";
-            presentation["ASTROHYBRID_FPS_LIMIT"] = "120";
             presentation["Path"] = @"C:\Other";
             Assert.False(ShaderPrep.Needed(_root, settings, presentation));
 
@@ -141,8 +135,7 @@ namespace AstroHybrid.App.Tests
             var launcher = new LauncherService(install);
             var environment = launcher.ReadLaunchEnvironment(new Dictionary<string, string>
             {
-                ["KYTY_GPU_WIDTH"] = "2560",
-                ["ASTROHYBRID_FPS_LIMIT"] = "60"
+                ["KYTY_GPU_WIDTH"] = "2560"
             });
 
             Assert.NotNull(environment);
@@ -151,7 +144,6 @@ namespace AstroHybrid.App.Tests
             Assert.Equal("500", environment["KYTY_SUBMIT_MIN_INTERVAL_US"]); // batch file default
             Assert.Equal("PPSA21567", environment["ASTROHYBRID_CACHE_TITLE_ID"]);
             Assert.Equal("astrohybrid_host.dll", environment["KYTY_GPU_HOST_MODULE"]);
-            Assert.Equal("AstroBot.exe", environment["ASTROHYBRID_EXE"]);
             Assert.Equal("/app0/data=D:\\Dump\\data", environment["APS5_PATH_ALIASES"]);
             Assert.Equal(install + Path.DirectorySeparatorChar, environment["ROOT"]);
             Assert.False(environment.ContainsKey(ShaderPrep.PrintEnvironmentVariable));

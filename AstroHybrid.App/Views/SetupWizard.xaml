@@ -40,7 +40,7 @@
             <StackPanel>
                 <!-- Welcome Screen -->
                 <StackPanel x:Name="WelcomePanel" Visibility="Visible">
-                    <TextBlock Style="{StaticResource BodyTextStyle}" Margin="0,0,0,20">
+                    <TextBlock Style="{StaticResource BodyTextStyle}" Margin="0,0,0,20" TextWrapping="Wrap">
                         Welcome to AstroHybrid! This setup wizard will help you prepare Astro Bot for Windows using your own legally obtained PS5 game dump.
                     </TextBlock>
 
@@ -50,7 +50,6 @@
                     <StackPanel Margin="20,0,0,20">
                         <TextBlock Style="{StaticResource BodyTextStyle}">• A PS5 Astro Bot game dump (folder containing eboot.bin)</TextBlock>
                         <TextBlock Style="{StaticResource BodyTextStyle}">• Approximately 2-3 GB of free disk space</TextBlock>
-                        <TextBlock Style="{StaticResource BodyTextStyle}">• NVIDIA RTX GPU recommended for DLSS/Frame Generation; Intel XeSS and AMD FSR work on most other GPUs</TextBlock>
                     </StackPanel>
 
                     <TextBlock Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap">
@@ -60,8 +59,8 @@
 
                 <!-- Game Selection -->
                 <StackPanel x:Name="GameSelectionPanel" Visibility="Collapsed">
-                    <TextBlock Style="{StaticResource SectionHeaderStyle}" Text="Select Game Dump"/>
-                    <TextBlock Style="{StaticResource BodyTextStyle}" Margin="0,0,0,10">
+                    <TextBlock Style="{StaticResource SectionHeaderStyle}" Margin="0,16,0,12" Text="Select Game Dump"/>
+                    <TextBlock Style="{StaticResource BodyTextStyle}" Margin="0,0,0,10" TextWrapping="Wrap">
                         Browse to your Astro Bot PS5 dump folder, or select a standalone ZArchive (.zar), PS5 fake package (.pkg) or image (.ffpfsc, .ffpfs, .ffpkg, .exfat):
                     </TextBlock>
 

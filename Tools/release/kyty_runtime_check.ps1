@@ -3,13 +3,6 @@
 
 . (Join-Path $PSScriptRoot '..\hybrid\kyty_build_record.ps1')
 
-function Get-SourceCheatRuntimeId([string]$Root) {
-    $header = Join-Path $Root 'Source\hybrid\cheats\astro_cheats.h'
-    $match = Select-String -LiteralPath $header -Pattern 'kRuntimeId\[\]\s*=\s*"([^"]+)"' | Select-Object -First 1
-    if (-not $match) { throw "kRuntimeId was not found in $header" }
-    return $match.Matches[0].Groups[1].Value
-}
-
 function Get-SourcePatchCount([string]$Root) {
     return (Get-PatchList (Join-Path $Root 'Source\kyty-hybrid')).Count
 }
@@ -18,8 +11,7 @@ function Get-SourcePatchFingerprint([string]$Root) {
     return Get-PatchFingerprint (Join-Path $Root 'Source\kyty-hybrid')
 }
 
-# Callers wrap the result in @(). It is empty when the DLL carries the cheat runtime of the sources and a
-# build record (.astrobot-kyty.json, written by the Kyty builder next to the DLL it installs once its source
+# Callers wrap the result in @(). It is empty when a build record (.astrobot-kyty.json, written by the Kyty builder next to the DLL it installs once its source
 # tree is the pinned commit plus this series) names this DLL's SHA-256 and this patch series. A build
 # stamp with a patch count must count this series too; it cannot tell apart two series of equal length.
 function Get-KytyRuntimeProblems([string]$Dll, [string]$Root, [string]$Record) {
@@ -28,16 +20,8 @@ function Get-KytyRuntimeProblems([string]$Dll, [string]$Root, [string]$Record) {
         $problems.Add("$Dll is missing")
         return $problems.ToArray()
     }
-    $expectedId = Get-SourceCheatRuntimeId $Root
     $patchCount = Get-SourcePatchCount $Root
     $text = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($Dll))
-
-    $ids = @(Get-KytyDllRuntimeIds $text)
-    if ($ids.Count -eq 0) {
-        $problems.Add("kyty_gpu.dll has no cheat runtime; the sources have $expectedId")
-    } elseif ($ids.Count -gt 1 -or $ids[0] -ne $expectedId) {
-        $problems.Add("kyty_gpu.dll has cheat runtime $($ids -join ', '); the sources have $expectedId")
-    }
 
     $stamps = @([regex]::Matches($text, 'u59-[A-Za-z0-9._-]{8,80}') | ForEach-Object { $_.Value } | Sort-Object -Unique)
     foreach ($stamp in $stamps) {
@@ -60,7 +44,6 @@ function Get-KytyRuntimeProblems([string]$Dll, [string]$Root, [string]$Record) {
         if ($built.patchFingerprint -ne (Get-SourcePatchFingerprint $Root)) {
             $problems.Add("kyty_gpu.dll was built from another Source\kyty-hybrid series (patch fingerprint $($built.patchFingerprint))")
         }
-        if ($built.runtimeId -ne $expectedId) { $problems.Add("$Record names cheat runtime $($built.runtimeId); the sources have $expectedId") }
         if ($built.sourceCommit -ne $KytyPinnedCommit) {
             $problems.Add("$Record was built from Kyty commit '$($built.sourceCommit)'; the pinned commit is $KytyPinnedCommit")
         }
