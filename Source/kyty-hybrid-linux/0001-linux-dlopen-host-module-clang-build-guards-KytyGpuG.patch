@@ -46,7 +46,7 @@ index 871dc76f..3b13053f 100644
  
  } // namespace Libs::Graphics
 diff --git a/src/hybrid/kytyGpuBridge.cpp b/src/hybrid/kytyGpuBridge.cpp
-index 9d04b5a3..77c073d9 100644
+index b0b1581e..1b6cebad 100644
 --- a/src/hybrid/kytyGpuBridge.cpp
 +++ b/src/hybrid/kytyGpuBridge.cpp
 @@ -53,6 +53,8 @@

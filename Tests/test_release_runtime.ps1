@@ -127,7 +127,7 @@ try {
     $kroot = Join-Path $fx 'series-root'
     $kpatches = Join-Path $kroot 'Source\kyty-hybrid'
     $kout = Join-Path $fx 'gpu-out'
-    New-Item -ItemType Directory -Force $ksrc, $kpatches, $kout, (Join-Path $kroot 'Source\hybrid\cheats') | Out-Null
+    New-Item -ItemType Directory -Force $ksrc, $kpatches, $kout | Out-Null
     Invoke-Git $ksrc @('init', '-q') | Out-Null
     Write-Lf (Join-Path $ksrc 'shared.txt') (((1..30 | ForEach-Object { "line $_" }) -join "`n") + "`n")
     Invoke-Git $ksrc @('add', '-A') | Out-Null
@@ -137,13 +137,12 @@ try {
     Invoke-Git $ksrc @('add', '-A') | Out-Null
     Invoke-Git $ksrc @('diff', '--cached', '--binary', "--output=$(Join-Path $kpatches '0001-shared.patch')") | Out-Null
     Invoke-Git $ksrc @('commit', '-q', '-m', 'one') | Out-Null
-    Write-Lf (Join-Path $ksrc 'src\hybrid\cheats\astro_cheats.h') "inline constexpr char kRuntimeId[] = `"AstroHybridCheatRuntime/6`";`n"
+    Write-Lf (Join-Path $ksrc 'src\hybrid\runtime.h') "inline constexpr int kRuntime = 6;`n"
     Invoke-Git $ksrc @('add', '-A') | Out-Null
     Invoke-Git $ksrc @('diff', '--cached', '--binary', "--output=$(Join-Path $kpatches '0002-runtime.patch')") | Out-Null
     Invoke-Git $ksrc @('commit', '-q', '-m', 'two') | Out-Null
     Invoke-Git $ksrc @('reset', '-q', '--hard', $kbase) | Out-Null
     foreach ($patch in Get-ChildItem -LiteralPath $kpatches -Filter '*.patch' | Sort-Object Name) { Invoke-Git $ksrc @('apply', $patch.FullName) | Out-Null }
-    Write-Lf (Join-Path $kroot 'Source\hybrid\cheats\astro_cheats.h') "inline constexpr char kRuntimeId[] = `"AstroHybridCheatRuntime/6`";`n"
 
     $script:CheckoutObjects = $null
     $SourceDir = $ksrc
@@ -156,7 +155,7 @@ try {
     $beginFile = Join-Path $kout $KytyBuildBeginName
     $dllFile = Join-Path $kout 'kyty_gpu.dll'
     $pdbFile = Join-Path $kout 'kyty_gpu.pdb'
-    function Link-FakeDll([string]$RuntimeId = 'AstroHybridCheatRuntime/6', [string]$Marker = 'linked') {
+    function Link-FakeDll([string]$RuntimeId = 'kyty-runtime/6', [string]$Marker = 'linked') {
         New-FakeDll $dllFile @($RuntimeId, $Marker)
         Set-Content -LiteralPath $pdbFile -Value $Marker
     }
@@ -164,7 +163,7 @@ try {
         try { & $Body | Out-Null; return $false } catch { return [bool]($_.Exception.Message -match $Pattern) }
     }
 
-    Link-FakeDll 'AstroHybridCheatRuntime/5' 'old'
+    Link-FakeDll 'kyty-runtime/5' 'old'
     Set-Content -LiteralPath $recordFile -Value '{"dllSha256":"stale"}'
     $inputs = Start-KytyBuildRecord $kout
     Check ($inputs.patchCount -eq 2 -and $inputs.sourceTree -match '^[0-9a-f]{40}$') 'a source that is the pinned commit plus the series is verified before the build'
@@ -255,10 +254,10 @@ else:
     function New-BuildDir([string]$Name, [string]$Marker, [bool]$WithRecord = $true) {
         $dir = Join-Path $fx $Name
         New-Item -ItemType Directory -Force $dir | Out-Null
-        New-FakeDll (Join-Path $dir 'kyty_gpu.dll') @('AstroHybridCheatRuntime/6', $Marker)
+        New-FakeDll (Join-Path $dir 'kyty_gpu.dll') @('kyty-runtime/6', $Marker)
         Set-Content -LiteralPath (Join-Path $dir 'kyty_gpu.pdb') -Value $Marker
         if ($WithRecord) {
-            [ordered]@{ dllSha256 = (Get-FileHash -LiteralPath (Join-Path $dir 'kyty_gpu.dll') -Algorithm SHA256).Hash.ToLowerInvariant(); runtimeId = 'AstroHybridCheatRuntime/6' } |
+            [ordered]@{ dllSha256 = (Get-FileHash -LiteralPath (Join-Path $dir 'kyty_gpu.dll') -Algorithm SHA256).Hash.ToLowerInvariant() } |
                 ConvertTo-Json | Set-Content -LiteralPath (Join-Path $dir $KytyBuildRecordName)
         }
         return $dir
@@ -309,7 +308,7 @@ else:
     $cli = Join-Path $RepoRoot 'Tools\hybrid\record_kyty_build.ps1'
     $cliOut = Join-Path $fx 'cli-out'
     New-Item -ItemType Directory -Force $cliOut | Out-Null
-    New-FakeDll (Join-Path $cliOut 'kyty_gpu.dll') @('AstroHybridCheatRuntime/6')
+    New-FakeDll (Join-Path $cliOut 'kyty_gpu.dll') @('kyty-runtime/6')
     $cliBefore = Get-DirState $cliOut
     $ErrorActionPreference = 'Continue'
     $cliText = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $cli -Command Begin -Source $ksrc -Out $cliOut 2>&1

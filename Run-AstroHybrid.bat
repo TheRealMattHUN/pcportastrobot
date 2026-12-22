@@ -53,9 +53,6 @@ if not defined APS5_PAD_TRIGGER_STATE set APS5_PAD_TRIGGER_STATE=1
 rem Older Astro Bot builds (e.g. PPSA21564 01.007.000, issue #27) call sceSaveDataTransferringMount
 rem as their initial save mount; opt into the mount3 fallback unless explicitly disabled.
 if not defined APS5_SAVEDATA_TRANSFER_FALLBACK set APS5_SAVEDATA_TRANSFER_FALLBACK=1
-rem Motion sensors (2026-11-12, OVERNIGHT.md): the controller's accelerometer and gyroscope reach the game
-rem (shake and tilt moves); before, the game always read a controller at rest. ASTROHYBRID_PAD_MOTION=0 restores that.
-if not defined ASTROHYBRID_PAD_MOTION set ASTROHYBRID_PAD_MOTION=1
 rem Priority (A/B 2026-11-07, OVERNIGHT.md): the command processor at THREAD_PRIORITY_HIGHEST and the
 rem process above normal keep other programs off the reserved CP core.
 if not defined KYTY_CP_PRIORITY set KYTY_CP_PRIORITY=2

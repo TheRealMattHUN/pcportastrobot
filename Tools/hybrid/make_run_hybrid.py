@@ -8,7 +8,7 @@ Build\\Run stays the working AnyPS5 build and is only read. RunHybrid gets:
   libs\\libSceAgc.prx, libSceAgcDriver.prx, libSceVideoOut.prx
                                           forwarder DLLs: each NID resolves to kyty_gpu.dll, the
                                           two AnyPS5-internal HDR calls to astrohybrid_host.dll
-  kyty_gpu.dll (+ .pdb)                   E:\\AstroHybrid-Work\\build\\kyty-gpu (exe directory, so
+  kyty_gpu.dll (+ .pdb)                   Build\\kyty-gpu-pgo, or KYTY_GPU (exe directory, so
                                           the loader finds it when it resolves the forwarders)
   astrohybrid_host.dll                    AnyPS5's libAstroHybridHost.prx under the name kyty_gpu
                                           is told to load (KYTY_GPU_HOST_MODULE)
@@ -16,7 +16,6 @@ Build\\Run stays the working AnyPS5 build and is only read. RunHybrid gets:
   app0.zar                                sibling hard link/copy when the dump uses streamed data
   _sd_mem, _trophy                        copies of Build\\Run's, made once
   u59-preset.json, u59-preset.cmd         the Kyty engine's environment preset (Jetsku int21)
-  _PipelineCache                          copy of Kyty's warm pipeline cache, made once
 
 Usage: python -I Tools/hybrid/make_run_hybrid.py [--game DUMP]
        python -I Tools/hybrid/make_run_hybrid.py --stage-runtime BUILD_DIR
@@ -39,10 +38,12 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 RUN = ROOT / "Build" / "Run"
 HYBRID = ROOT / "Build" / "RunHybrid"
 BUILT = ROOT / "Build" / "anyps5" / "core" / "libs" / "libs"
-KYTY = pathlib.Path(r"E:\AstroHybrid-Work")
+# The same folders and environment variables as build-kyty-pgo.cmd.
+KYTY_SRC = pathlib.Path(os.environ.get("KYTY_SRC") or r"C:\kyty-src19")
 # The PGO + ThinLTO build (Jetsku's int21 recipe) is about 4 fps faster in Sky Garden than the plain one;
 # ASTROHYBRID_KYTY_GPU=plain or a directory picks another build.
-KYTY_GPU_BUILDS = {"pgo": KYTY / "build" / "kyty-gpu-pgo", "plain": KYTY / "build" / "kyty-gpu"}
+KYTY_GPU_BUILDS = {"pgo": pathlib.Path(os.environ.get("KYTY_GPU") or ROOT / "Build" / "kyty-gpu-pgo"),
+                   "plain": ROOT / "Build" / "kyty-gpu"}
 _choice = os.environ.get("ASTROHYBRID_KYTY_GPU", "pgo")
 RECORD = ".astrobot-kyty.json"
 
@@ -55,15 +56,14 @@ def select_kyty_gpu(choice, builds=KYTY_GPU_BUILDS):
 
 
 KYTY_GPU = select_kyty_gpu(_choice)
-NIDS = KYTY / "source" / "kyty" / "src" / "hybrid" / "kytyGpuNids.inc"
-LLVM = pathlib.Path(r"C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Tools\Llvm\x64\bin")
+NIDS = KYTY_SRC / "src" / "hybrid" / "kytyGpuNids.inc"
+LLVM = pathlib.Path(os.environ.get("KYTY_LLVM") or r"C:\Program Files\LLVM\bin")
 GAME = pathlib.Path(os.environ.get("ASTROHYBRID_GAME_DUMP") or
                     (RUN / "app0" if (RUN / "app0").is_dir() else ROOT / "Game" / "PPSA21567-app"))
 
 SHIMS = ("libSceAgc.prx", "libSceAgcDriver.prx", "libSceVideoOut.prx")
 FRESH = ("libc.prx", "libkernel.prx", "libScePad.prx")
-KYTY_PRESET = pathlib.Path(r"E:\AstroBotPC\.engines\Jetsku-int21\u59-preset.json")
-KYTY_CACHE = KYTY / "runtime" / "astrohybrid" / "_PipelineCache"
+KYTY_PRESET = KYTY_SRC / "tools" / "u59-preset.json"
 HOST_FORWARDS = {
     "libSceAgcDriver.prx": {
         "doCCHPPfxkI": "astrohybrid_host.AstroHybridHostHdr_nid_no_patch",
@@ -261,8 +261,6 @@ def main(game=GAME):
         lines = ["@rem Kyty engine preset (generated from " + str(KYTY_PRESET) + ")"]
         lines += [f'if not defined {key} set "{key}={value}"' for key, value in preset.items()]
         (HYBRID / "u59-preset.cmd").write_text("\r\n".join(lines) + "\r\n", encoding="ascii")
-    if KYTY_CACHE.exists() and not (HYBRID / "_PipelineCache").exists():
-        shutil.copytree(KYTY_CACHE, HYBRID / "_PipelineCache")
     for name in ("_sd_mem", "_trophy"):
         if (RUN / name).exists() and not (HYBRID / name).exists():
             shutil.copytree(RUN / name, HYBRID / name)

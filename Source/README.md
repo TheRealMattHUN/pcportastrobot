@@ -8,19 +8,18 @@ rerunning game setup with an older download. See [the ZAR guide](../Docs/ZAR.md)
 
 | File in the download | Built from |
 |---|---|
-| `Build\RunHybrid\kyty_gpu.dll` | KytyPS5 (Jetsku), tag `u59-windows-20261024-int21` (commit `744705ee1df4b0acb1af382ff5c32ca4a20aa5f7`) + `Source/kyty-hybrid/*.patch` (64 patches; 0062 is not in this release line) |
-| `Build\RunHybrid\libs\*.prx`, `astrohybrid_host.dll`, `tools\relinker.exe` | AnyPS5, upstream `main` commit `319621ba2e578bd053b0baba2877fe70520e0737` + `Source/anyps5/*.patch` (32 patches) |
+| `Build\RunHybrid\kyty_gpu.dll` | KytyPS5 (Jetsku), tag `u59-windows-20261024-int21` (commit `744705ee1df4b0acb1af382ff5c32ca4a20aa5f7`) + `Source/kyty-hybrid/*.patch` |
+| `Build\RunHybrid\libs\*.prx`, `astrohybrid_host.dll`, `tools\relinker.exe` | AnyPS5, upstream `main` commit `319621ba2e578bd053b0baba2877fe70520e0737` + `Source/anyps5/*.patch` |
 | `tools\ps5pkgx.exe` | far-ps5pkg (`3rdparty/ps5pkg` in AnyPS5, added by patch 0041), its GPL-2.0-or-later package and image core; `licenses\ps5pkg.license.txt` |
 | `AstroHybrid.exe` | `AstroHybrid.App/` in this repository |
-| `nvngx_dlss.dll`, `nvngx_dlssg.dll`, `sl.*.dll`, `NvLowLatencyVk.dll` | NVIDIA runtime files, unmodified (DLSS SDK / Streamline 2.14.16), under the licences in `licenses/` |
 | `Build\RunHybrid\anyps5-fonts\*` | Noto fonts, unmodified (SIL Open Font License) |
 
 The game executable (`AstroBot*.exe`) is not in the download: the setup converts each player's own dump.
 
-The 64-patch count and tree hash below describe the shipped 1.2.33 download. The current
-development series in `Source/kyty-hybrid` has 98 patches (including the optional cheats and
-F10 menu), applied to the same tag as described below. The older hybrid commits that
-are not part of that series are not a supported build base.
+This is the barebones build. `0143-feat-hybrid-barebones-build.patch`, the last patch of the Kyty series,
+removes what the earlier patches added on top of the PS5 version: DLSS, FSR, XeSS, frame generation,
+Reflex, frame-rate and game-speed options, cheats, the Control Centre, overlays and trophy popups. It also
+limits input to the DualSense. The fixes and performance work of the earlier patches stay.
 
 ## Kyty GPU runtime (`kyty_gpu.dll`)
 
@@ -31,37 +30,30 @@ DLL link script (`tools/hybrid/build_kyty_gpu.py`). The older `Source/hybrid/pat
 of this series, kept for history.
 
 ```
-git clone https://github.com/Jetsku/KytyPS5.git kyty
+git clone -c core.autocrlf=false https://github.com/Jetsku/KytyPS5.git kyty
 cd kyty
 git checkout u59-windows-20261024-int21
 git submodule update --init --recursive
 git am --keep-cr <this repo>/Source/kyty-hybrid/*.patch
-git rev-parse HEAD^{tree}     # 766ea2d05fe7a907e7e649ee9db83ed83e4d4b6e
 ```
 
-Build (Windows, Visual Studio 2022 Build Tools x64 environment, LLVM 22.1.3 clang-cl, Ninja, Vulkan SDK):
+Build on Windows with the Visual Studio 2022 Build Tools (C++ workload), LLVM 22.1.3, CMake, Ninja, Python
+and glslang on `PATH` (the Vulkan SDK has glslang):
 
-1. Configure as `Tools/hybrid/build-kyty-pgo.cmd` does (Release, clang-cl, IPO on, PGO profile
-   `tools/pgo/u59-int21-1.profdata` from the int21 tag, launcher off).
-2. For DLSS and frame generation, also pass `-DKYTY_NGX_SDK_DIR=<streamline>/external/ngx-sdk` and
-   `-DKYTY_STREAMLINE_DIR=<streamline>`, where `<streamline>` is NVIDIA's Streamline SDK 2.14.16
-   (https://github.com/NVIDIA-RTX/Streamline). Without them the DLL builds with DLSS and frame
-   generation left out. For AMD FSR, pass `-DKYTY_FFX_SDK_DIR=<fsr>/Kits/FidelityFX`, where `<fsr>` is
-   AMD's FSR SDK 2.4.0 (https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK, tag `v2.4.0`); the
-   release ships the SDK's signed `amd_fidelityfx_loader_vk.dll`, `amd_fidelityfx_upscaler_vk.dll` (FSR upscaling)
-   and `amd_fidelityfx_framegeneration_vk.dll` (FSR frame generation).
-   Intel XeSS (patch 0064) needs nothing at build time: the XeSS 3 SDK's public headers (MIT) are in
-   `3rdparty/xess`, and `libxess.dll` from the SDK's `bin` folder (https://github.com/intel/xess) is
-   loaded at run time from next to the game; the release ships it with its licence as
-   `xess.license.txt`.
-3. `cmake --build <build> --target kyty_emulator`
-4. `python -I tools/hybrid/build_kyty_gpu.py <build> <out>` links `<out>\kyty_gpu.dll` from the
-   emulator's objects and the bridge.
+```
+set KYTY_SRC=<the checkout above>
+set KYTY_LLVM=<LLVM 22.1.3>\bin
+Tools\hybrid\build-kyty-pgo.cmd
+```
 
-`Tools/hybrid/build-kyty-pgo.cmd build` runs steps 3 and 4 and wraps them in
-`Tools/hybrid/record_kyty_build.ps1`: `Begin` refuses a Kyty checkout that is not the pinned commit
+The script configures Release with clang-cl, link-time optimization and the PGO profile
+`tools/pgo/u59-int21-1.profdata` from the int21 tag. Then it builds `kyty_emulator` and links
+`Build\kyty-gpu-pgo\kyty_gpu.dll` from its objects and the bridge with `tools/hybrid/build_kyty_gpu.py`.
+The top of the script lists the folders it accepts from the environment.
+
+The script wraps the build in `Tools/hybrid/record_kyty_build.ps1`: `Begin` refuses a Kyty checkout that is not the pinned commit
 plus `Source/kyty-hybrid` and clears the old `kyty_gpu.dll`, PDB and record from `<out>`; `Finish`,
-after a successful link, writes `<out>\.astrobot-kyty.json` (DLL SHA-256, runtime id, pinned commit,
+after a successful link, writes `<out>\.astrobot-kyty.json` (DLL SHA-256, pinned commit,
 patch fingerprint and count, source tree). A build that skips the wrapper has no record, and
 `Tools/hybrid/make_run_hybrid.py` and `Tools/release/make_release.ps1` refuse its DLL.
 `make_run_hybrid.py` copies the DLL, PDB and record together from one build folder after checking the
@@ -70,8 +62,7 @@ SHA-256 (`--stage-runtime <build>` does only that).
 ## AnyPS5 system libraries and relinker
 
 Base: https://github.com/boykopovar/AnyPS5, commit `319621ba2e578bd053b0baba2877fe70520e0737` (on `main`).
-The original download used patches 0001–0027. Build the current runtime with all 29 patches in
-`Source/anyps5`, including:
+Build the runtime with all patches in `Source/anyps5`, including:
 
 - `0028-fix-app0-archive-odx-fallback.patch`: root-relative archive lookup and exact-first `.odxb` fallback.
 - `0029-feat-libc-archive-stdio-streams.patch`: read-only libc archive streams and regression tests.
@@ -95,7 +86,7 @@ git rev-parse HEAD^{tree}
 Apply patches in filename order. `Tools/build.ps1` uses this canonical series, not the older
 `Source/patches` subset. The build script fetches sources directly from public GitHub.
 
-Build with WinLibs GCC 15.2.0 (posix-seh UCRT) as `Tools/build.ps1` does: configure with Ninja in
+Build with WinLibs GCC 15.2.0 (posix-seh UCRT) as `Tools/build.ps1` does (`-LibrariesOnly` needs no game dump): configure with Ninja in
 Release, build everything and the `libs` target. `core/relinker/relinker.exe` is the relinker; the
 `libs` target produces the `.prx` system libraries, `libAstroHybridHost.prx` is shipped as
 `astrohybrid_host.dll`. `Tools/hybrid/make_run_hybrid.py` shows how the game folder is laid out.
