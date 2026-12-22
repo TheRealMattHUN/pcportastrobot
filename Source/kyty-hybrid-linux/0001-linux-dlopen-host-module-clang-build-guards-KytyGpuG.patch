@@ -28,10 +28,10 @@ index 3bbb0a24..ab049e5b 100644
  #include <atomic>
  #include <chrono>
 diff --git a/src/graphics/presentation/window/window.cpp b/src/graphics/presentation/window/window.cpp
-index 871dc76f..3b13053f 100644
+index c7eda22f..233ad48e 100644
 --- a/src/graphics/presentation/window/window.cpp
 +++ b/src/graphics/presentation/window/window.cpp
-@@ -1105,6 +1105,13 @@ void WindowContext::UpdateTitle(uint64_t frame_num, double current_fps) {
+@@ -1106,6 +1106,13 @@ void WindowContext::UpdateTitle(uint64_t frame_num, double current_fps) {
  	}
  
  	SDL_SetWindowTitle(window, text.c_str());
@@ -46,7 +46,7 @@ index 871dc76f..3b13053f 100644
  
  } // namespace Libs::Graphics
 diff --git a/src/hybrid/kytyGpuBridge.cpp b/src/hybrid/kytyGpuBridge.cpp
-index b0b1581e..1b6cebad 100644
+index 105b9d7c..00b5781f 100644
 --- a/src/hybrid/kytyGpuBridge.cpp
 +++ b/src/hybrid/kytyGpuBridge.cpp
 @@ -53,6 +53,8 @@

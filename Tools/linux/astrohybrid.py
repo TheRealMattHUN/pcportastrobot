@@ -222,11 +222,33 @@ def cmd_setup(args: argparse.Namespace) -> int:
     return 0
 
 
+def refresh_runtime(runtime: Path) -> None:
+    """Copy the package's libraries over the ones setup put in the runtime, when a newer package was extracted."""
+    packaged = {item.name: item for item in find_libs().iterdir() if item.suffix in (".prx", ".so")}
+    packaged["kyty_gpu.so"] = BUILD / "kyty-gpu" / "kyty_gpu.so"
+    for name, source in packaged.items():
+        target = runtime / "libs" / name
+        # The graphics libraries are links to kyty_gpu.so.
+        if target.is_symlink() or not source.is_file():
+            continue
+        new = source.stat()
+        if target.is_file():
+            old = target.stat()
+            if (old.st_size, int(old.st_mtime)) == (new.st_size, int(new.st_mtime)):
+                continue
+        log(f"== updating {name}")
+        partial = target.with_name(name + ".new")
+        shutil.copy2(source, partial)
+        os.replace(partial, target)
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     run = RUN_HYBRID if args.hybrid else RUN
     binary = run / "AstroBot"
     if not binary.is_file():
         fail(f"{binary} is missing; run 'astrohybrid.py setup' first")
+    if args.hybrid:
+        refresh_runtime(run)
     if args.direct_audio:
         helper = ROOT / "Tools" / "linux" / "route-audio.py"
         if helper.is_file():
@@ -239,6 +261,9 @@ def cmd_run(args: argparse.Namespace) -> int:
             except OSError:
                 pass
     env = os.environ.copy()
+    fonts = ROOT / "fonts"
+    if fonts.is_dir():
+        env.setdefault("ANYPS5_SYSTEM_FONTS", str(fonts))
     if args.hybrid:
         env.setdefault("APS5_GPU_ENGINE", "kyty")
         env.setdefault("APS5_HOST_IMPORT_MIB", "11264")

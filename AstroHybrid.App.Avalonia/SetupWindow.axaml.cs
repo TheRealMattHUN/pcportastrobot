@@ -35,7 +35,9 @@ public partial class SetupWindow : Window
         {
             // Closing half-way would leave the game program half-written.
             e.Cancel = _step == Step.Installing;
-            if (!e.Cancel) _check?.Cancel();
+            if (e.Cancel) return;
+            _check?.Cancel();
+            _backend.SetGamePath(_settings.GamePath);
         };
     }
 
@@ -95,8 +97,7 @@ public partial class SetupWindow : Window
             return;
         }
 
-        _settings.GamePath = path;
-        _backend.SaveSettings(_settings);
+        _backend.SetGamePath(path);
 
         using var check = new CancellationTokenSource();
         _check = check;
@@ -138,6 +139,8 @@ public partial class SetupWindow : Window
         }
 
         var path = GamePath;
+        _settings.GamePath = path;
+        _backend.SaveSettings(_settings);
         lock (_output) _output.Clear();
         OutputBox.Show("");
         OutputBox.IsVisible = true;
