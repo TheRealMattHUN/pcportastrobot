@@ -67,15 +67,25 @@ jobs:
       GLSLANG_URL: https://github.com/KhronosGroup/glslang/releases/download/16.7.0/glslang-16.7.0-windows-x86_64-release.zip
     steps:
       - uses: actions/checkout@v4
-      - name: Install LLVM, glslang and Ninja
+      - name: Download LLVM and glslang
+        timeout-minutes: 10
         run: |
           curl.exe -sSfL -o llvm.tar.xz $env:LLVM_URL
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          mkdir llvm, glslang | Out-Null
-          C:\Windows\System32\tar.exe -xf llvm.tar.xz -C llvm --strip-components 1 '*/bin/clang-cl.exe' '*/bin/lld-link.exe' '*/bin/llvm-lib.exe' '*/bin/llvm-profdata.exe' '*/lib/clang/*'
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           curl.exe -sSfL -o glslang.zip $env:GLSLANG_URL
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      # Not with tar: it hangs on the .xz file on this image.
+      - name: Unpack LLVM
+        timeout-minutes: 10
+        shell: cmd
+        run: |
+          set "SEVENZIP=C:\Program Files\7-Zip\7z.exe"
+          "%SEVENZIP%" x llvm.tar.xz -so | "%SEVENZIP%" x -si -ttar -ounpacked -y *\bin\clang-cl.exe *\bin\lld-link.exe *\bin\llvm-lib.exe *\bin\llvm-profdata.exe *\lib\clang\* || exit /b 1
+          for /d %%D in (unpacked\*) do move "%%D" llvm || exit /b 1
+          llvm\bin\clang-cl.exe --version || exit /b 1
+      - name: Install glslang and Ninja
+        timeout-minutes: 10
+        run: |
           Expand-Archive glslang.zip glslang
           "$PWD\glslang\bin" >> $env:GITHUB_PATH
           python -m pip install ninja
