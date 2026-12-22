@@ -389,9 +389,7 @@ namespace AstroHybrid.App.Services
             bool waitBeforeSignal = string.Equals(selectedGpuVendor, "AMD", StringComparison.OrdinalIgnoreCase);
             env["KYTY_SUBMIT_WAIT_BEFORE_SIGNAL"] = waitBeforeSignal ? "1" : "0";
 
-            // Cloth/blanket/bubble stability (#30, #35): the commit epoch fast path only for read-only
-            // bindings (writable ones stay on the full check), plus the buffer range fixes.
-            env["ASTROHYBRID_COMMIT_EPOCH_FASTPATH"] = "read";
+            // Cloth/blanket/bubble stability (#30, #35).
             env["KYTY_BUFFER_RANGE_FIXES"] = "1";
             env["APS5_SAVEDATA_TRANSFER_FALLBACK"] = "1";
 

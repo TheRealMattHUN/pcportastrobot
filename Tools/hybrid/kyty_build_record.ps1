@@ -2,7 +2,7 @@
 # release check. It proves which source a kyty_gpu.dll was linked from and writes the record that travels with it.
 # Callers define $SourceDir, $PatchDir, $TmpDir, $TmpObjects and $KytyCommit.
 
-$KytyPinnedTag = 'u59-windows-20261024-int21'
+$KytyPinnedTag = 'u59-windows-20261118-int22'
 $KytyBuildRecordName = '.astrobot-kyty.json'
 $KytyBuildBeginName = '.kyty-build-begin.json'
 $KytyRepoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..')).TrimEnd('\', '/')

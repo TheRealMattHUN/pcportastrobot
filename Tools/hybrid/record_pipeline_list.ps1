@@ -1,9 +1,7 @@
 # Records a pipeline list with this port's own Kyty build: Build\RunHybrid\PipelineLists\PPSA21567.hybrid.kyplst.
 #
-# Why: the shipped list (PPSA21567.kyplst) was recorded by players on upstream Kyty int22. Shader preparation rebuilds its
-# shaders and compute pipelines here, but its graphics pipelines describe their state the int22 way and never match the
-# ones this port's build creates, so every level's graphics pipelines still compile during the first visit. A list
-# recorded with the port's own build has the pipelines exactly as the game creates them.
+# Why: players recorded the shipped list (PPSA21567.kyplst) on upstream Kyty int22. This list adds what the port itself
+# creates. The current one is from the int21 build, so Kyty int22 takes only its shaders until it is recorded again.
 #
 # How: each level is started from boot with the game's own -lvl argument (passed on Run-AstroHybrid.bat's command line;
 # nothing in app0 or in the game dump is written) and runs for -SecondsPerLevel while Kyty journals every shader and

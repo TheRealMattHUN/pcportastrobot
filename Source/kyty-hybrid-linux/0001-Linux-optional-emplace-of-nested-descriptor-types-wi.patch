@@ -1,0 +1,75 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jetsku <59046009+Jetsku@users.noreply.github.com>
+Date: Wed, 18 Nov 2026 08:54:53 +0200
+Subject: [PATCH] Linux: optional emplace of nested descriptor types with an
+ explicit value
+
+clang 18 with libstdc++ finds no std::optional::emplace() without arguments for
+DescriptorSource::IndirectDescriptor (a nested struct with default member
+initialisers; the Linux CI failed in ResourceTracking.cpp and
+ResourceMaterializationTests.cpp). Emplace a value-initialised object instead, as
+ProgramCodec.cpp already does for the same type; same for SelectorRead::MaskRanks
+and the program cache test.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/graphics/shader/recompiler/ir/ProgramCodec.cpp            | 2 +-
+ src/graphics/shader/recompiler/ir/passes/ResourceTracking.cpp | 4 +++-
+ tests/ResourceMaterializationTests.cpp                        | 2 +-
+ tests/ShaderProgramCacheTests.inc                             | 2 +-
+ 4 files changed, 6 insertions(+), 4 deletions(-)
+
+diff --git a/src/graphics/shader/recompiler/ir/ProgramCodec.cpp b/src/graphics/shader/recompiler/ir/ProgramCodec.cpp
+index 3897efed0786650b8b072223f5c683b529afb98e..6bae3beaeb284b8c36914b068c34af12779755af 100644
+--- a/src/graphics/shader/recompiler/ir/ProgramCodec.cpp
++++ b/src/graphics/shader/recompiler/ir/ProgramCodec.cpp
+@@ -1099,7 +1099,7 @@ public:
+ 					selector.bitset = r.Bool();
+ 					if (r.Bool()) selector.excluded = r.U32();
+ 					if (r.Bool()) {
+-						auto& ranks  = selector.ranks.emplace();
++						auto& ranks  = selector.ranks.emplace(DescriptorSource::IndirectDescriptor::SelectorRead::MaskRanks {});
+ 						ranks.source = r.U32();
+ 						ranks.stride = r.U32();
+ 						ranks.offset = r.U32();
+diff --git a/src/graphics/shader/recompiler/ir/passes/ResourceTracking.cpp b/src/graphics/shader/recompiler/ir/passes/ResourceTracking.cpp
+index 58a8608231ad0c59843c65a1f81fdad6e54c2f6f..6aa2b76d381463031f695aa8f2554b4bb5532a18 100644
+--- a/src/graphics/shader/recompiler/ir/passes/ResourceTracking.cpp
++++ b/src/graphics/shader/recompiler/ir/passes/ResourceTracking.cpp
+@@ -4913,7 +4913,9 @@ private:
+ 		DescriptorSource runtime;
+ 		runtime.dword_count = 8u;
+ 		runtime.dwords.fill(Value(0u));
+-		runtime.indirect_descriptor.emplace();
++		// An explicit value: clang with libstdc++ finds no emplace() without arguments for this nested
++		// type with member initialisers (the Linux build).
++		runtime.indirect_descriptor.emplace(DescriptorSource::IndirectDescriptor {});
+ 		runtime.indirect_descriptor->runtime = true;
+ 		source                               = InternSource(runtime);
+ 		if (!m_logged_runtime_image) {
+diff --git a/tests/ResourceMaterializationTests.cpp b/tests/ResourceMaterializationTests.cpp
+index f6d283aec73e278cff04f2bfe35f40e7b4cca765..641878e9214873b9f6beb1d5604eae69fdadf0ef 100644
+--- a/tests/ResourceMaterializationTests.cpp
++++ b/tests/ResourceMaterializationTests.cpp
+@@ -1043,7 +1043,7 @@ void TestWorkgroupDividedImageKeys() {
+   DescriptorSource image;
+   image.dword_count = 8u;
+   image.dwords.fill(Value(0u));
+-  auto &indirect = image.indirect_descriptor.emplace();
++  auto &indirect = image.indirect_descriptor.emplace(DescriptorSource::IndirectDescriptor{});
+   indirect.table_source = 0u;
+   indirect.table_offset = table_offset;
+   indirect.table_stride = 32u;
+diff --git a/tests/ShaderProgramCacheTests.inc b/tests/ShaderProgramCacheTests.inc
+index 2c92ba9620b4cb33b959fae42ae17c7da0ce0721..f13d3f704137040130a06c156fd45d6d3d72b3f6 100644
+--- a/tests/ShaderProgramCacheTests.inc
++++ b/tests/ShaderProgramCacheTests.inc
+@@ -815,7 +815,7 @@ void CheckSelectorReadCodec() {
+     ShaderRecompiler::IR::ResourcePlan plan;
+     auto &source = plan.descriptor_sources.emplace_back();
+     source.dword_count = 8u;
+-    auto &indirect = source.indirect_descriptor.emplace();
++    auto &indirect = source.indirect_descriptor.emplace(DescriptorSource::IndirectDescriptor{});
+     auto &selector = indirect.selector.emplace(
+         DescriptorSource::IndirectDescriptor::SelectorRead{.source = 0u, .stride = 32u, .offset = 4u});
+     selector.bitset = variant == 1u;

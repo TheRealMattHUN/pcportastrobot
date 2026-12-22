@@ -96,8 +96,8 @@ if ($runtimeProblems.Count -gt 0) {
 # The shader/pipeline list (keys only, no game code: pipelineList.h) is what the launcher's shader prep
 # and KYTY_PIPELINE_LIST precompile from on a fresh install. 1.2.25-1.2.29 shipped without it because
 # this copy was optional, and every new install then compiled its shaders during play (heavy stutter).
-# PPSA21567.hybrid.kyplst was recorded with this port's own build (Tools\hybrid\record_pipeline_list.ps1): its
-# graphics pipelines are the ones the game creates; the launcher prepares it after PPSA21567.kyplst.
+# PPSA21567.hybrid.kyplst was recorded with this port's int21 build (Tools\hybrid\record_pipeline_list.ps1): Kyty
+# int22 takes only its shaders; the launcher prepares it after PPSA21567.kyplst.
 $lists = @(Get-ChildItem (Join-Path $root 'Source\pipeline-lists') -Filter '*.kyplst' -File)
 if (-not ($lists | Where-Object Name -eq 'PPSA21567.kyplst')) { throw 'Source\pipeline-lists\PPSA21567.kyplst is missing: fresh installs would compile every shader during play' }
 New-Item -ItemType Directory -Force (Join-Path $run 'PipelineLists') | Out-Null

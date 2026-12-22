@@ -66,13 +66,13 @@ try {
     foreach ($n in 1..3) { Set-Content -LiteralPath (Join-Path $root ("Source\kyty-hybrid\{0:D4}-change.patch" -f $n)) -Value "change $n" }
     $dlls = Join-Path $work 'dlls'
     New-Item -ItemType Directory -Force $dlls | Out-Null
-    $stamp = 'u59-windows-20261024-int21-3-g3f50ea80'
+    $stamp = 'u59-windows-20261118-int22-3-g3f50ea80'
 
     Write-Host '==> Release runtime gate'
     $cases = @(
         @{ Name = 'current'; Strings = @($stamp); Expect = '' },
-        @{ Name = 'local-build'; Strings = @('u59-windows-20261024-int21-dirty'); Expect = '' },
-        @{ Name = 'older-series'; Strings = @('u59-windows-20261024-int21-2-g3f50ea80'); Expect = 'built from 2 patches' },
+        @{ Name = 'local-build'; Strings = @('u59-windows-20261118-int22-dirty'); Expect = '' },
+        @{ Name = 'older-series'; Strings = @('u59-windows-20261118-int22-2-g3f50ea80'); Expect = 'built from 2 patches' },
         @{ Name = 'no-record'; Strings = @($stamp); Record = 'none'; Expect = 'is missing: stage kyty_gpu.dll with Tools\hybrid\make_run_hybrid.py' },
         @{ Name = 'not-a-record'; Strings = @($stamp); Record = 'garbage'; Expect = 'is not a Kyty build record' },
         @{ Name = 'record-of-another-dll'; Strings = @($stamp); Change = @{ dllSha256 = ('0' * 64) }; Expect = 'is not the DLL' },
