@@ -129,6 +129,10 @@ settings, and the wireless speaker and haptics switches for a DualSense connecte
 `astrohybrid.py run` holds the defaults the game always needs. A variable that is already set in your environment, or
 passed with `--env NAME VALUE`, takes precedence.
 
+The game also starts with Kyty's own settings, `u59-preset.json` and `u59-preset.PPSA21567.json` in
+`Tools/KytyPS5-jetsku/tools`, as on Windows. They fill in what is not set otherwise. `--env ASTROHYBRID_KYTY_PRESET 0`
+starts the game without them.
+
 "Uninstall AstroHybrid" on the Installation page keeps your saves in `Build/RunHybrid/_sd_mem`.
 
 ## Troubleshooting
