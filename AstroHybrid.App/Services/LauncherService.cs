@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using AstroHybrid.App.Models;
 using AstroHybrid.App.Views;
+using AstroHybrid.Input;
 
 namespace AstroHybrid.App.Services
 {
@@ -373,6 +374,15 @@ namespace AstroHybrid.App.Services
 
             // Window title
             env["ASTROHYBRID_WINDOW_TITLE"] = "Astro Bot";
+
+            // The keyboard and mouse bindings. The game runs in Build\RunHybrid, so its file name is enough.
+            if (Environment.GetEnvironmentVariable(KeyBindings.PathVariable) == null)
+            {
+                if (KeyBindings.TryWriteFile(settings, Path.Combine(_rootDirectory, "Build", "RunHybrid"), out var error))
+                    env[KeyBindings.PathVariable] = KeyBindings.FileName;
+                else
+                    AppendDebugLog($"{KeyBindings.FileName} could not be written, so the game uses its default keys: {error}");
+            }
 
             // Game language (AnyPS5 console language number); Auto maps the Windows display language.
             int language = settings.Language >= 0 && settings.Language <= 30 ? settings.Language : WindowsLanguage();

@@ -75,7 +75,8 @@ SHA-256 (`--stage-runtime <build>` does only that).
 
 Patch `0008` holds the keyboard and mouse input. `ASTROHYBRID_KEYMAP=<path>` names a UTF-8 text file that replaces the
 whole default layout. A relative path starts at `Build/RunHybrid`. Without a readable file the built-in layout applies,
-which is the one in the [README](../README.md#keyboard-and-mouse).
+which is the one in the [README](../README.md#keyboard-and-mouse). `AstroHybrid.Input` holds the
+same defaults for the launchers, so change both together.
 
 ```
 # One Control=Input per line. A line that starts with # is a comment.

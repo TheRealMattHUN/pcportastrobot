@@ -8,6 +8,8 @@ namespace AstroHybrid.App.Services
 {
     public class ControllerDetector
     {
+        private const string NoController = "Play with keyboard and mouse, or connect a DualSense";
+
         public List<ControllerInfo> DetectControllers()
         {
             var controllers = new List<ControllerInfo>();
@@ -31,7 +33,7 @@ namespace AstroHybrid.App.Services
             }
 
             if (controllers.Count == 0)
-                controllers.Add(new ControllerInfo { Name = "No DualSense detected" });
+                controllers.Add(new ControllerInfo { Name = NoController });
 
             return controllers;
         }

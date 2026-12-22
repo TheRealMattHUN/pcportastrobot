@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Serialization;
+using AstroHybrid.Input;
 
 namespace AstroHybrid.App.Models
 {
@@ -21,7 +23,7 @@ namespace AstroHybrid.App.Models
         public string Label { get; }
     }
 
-    public class AppSettings
+    public class AppSettings : IKeyboardMouseSettings
     {
         internal const int DefaultResolutionId = 2;
 
@@ -46,6 +48,16 @@ namespace AstroHybrid.App.Models
         // Off keeps the sounds the game plays on the controller's own speaker silent; they do not move to the PC speakers.
         [JsonPropertyName("dsSpeaker")]
         public bool DualSenseSpeaker { get; set; } = true;
+
+        // The full build saves its whole layout under this key, in the same form.
+        [JsonPropertyName("keyBindings")]
+        public Dictionary<string, string?[]>? KeyBindings { get; set; }
+
+        [JsonPropertyName("mouseSensitivity")]
+        public double? MouseSensitivity { get; set; }
+
+        [JsonPropertyName("mouseInvertY")]
+        public bool MouseInvertY { get; set; }
 
         // Console language number (ANYPS5_LANGUAGE), or -1 to follow Windows.
         [JsonPropertyName("language")]
