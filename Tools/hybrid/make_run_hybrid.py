@@ -15,7 +15,7 @@ Build\\Run stays the working AnyPS5 build and is only read. RunHybrid gets:
   app0                                    junction/symlink to the selected game dump (read only)
   app0.zar                                sibling hard link/copy when the dump uses streamed data
   _sd_mem, _trophy                        copies of Build\\Run's, made once
-  u59-preset.json, u59-preset.cmd         the Kyty engine's environment preset (Jetsku int21)
+  u59-preset.json, u59-preset.cmd         the Kyty engine's environment preset, with its Astro Bot values
 
 Usage: python -I Tools/hybrid/make_run_hybrid.py [--game DUMP]
        python -I Tools/hybrid/make_run_hybrid.py --without-game
@@ -66,6 +66,7 @@ GCC = ROOT / "Tools" / "winlibs" / "mingw64" / "bin"
 SHIMS = ("libSceAgc.prx", "libSceAgcDriver.prx", "libSceVideoOut.prx")
 FRESH = ("libc.prx", "libkernel.prx", "libScePad.prx")
 KYTY_PRESET = KYTY_SRC / "tools" / "u59-preset.json"
+KYTY_TITLE_PRESET = KYTY_SRC / "tools" / "u59-preset.PPSA21567.json"
 HOST_FORWARDS = {
     "libSceAgcDriver.prx": {
         "doCCHPPfxkI": "astrohybrid_host.AstroHybridHostHdr_nid_no_patch",
@@ -264,9 +265,11 @@ def main(game=GAME):
     per_library = {name: [m.group(1) for m in rows if m and m.group(2) == name] for name in SHIMS}
     shims = {name: build_shim(name, nids, libs / name) for name, nids in per_library.items()}
     if KYTY_PRESET.exists():
-        copy(KYTY_PRESET, HYBRID / "u59-preset.json")
-        preset = __import__("json").loads(KYTY_PRESET.read_text(encoding="utf-8"))
-        lines = ["@rem Kyty engine preset (generated from " + str(KYTY_PRESET) + ")"]
+        preset = {}
+        for source in (KYTY_PRESET, KYTY_TITLE_PRESET):
+            preset.update(json.loads(source.read_text(encoding="utf-8")))
+        (HYBRID / "u59-preset.json").write_text(json.dumps(preset, indent=2) + "\n", encoding="utf-8")
+        lines = [f"@rem Kyty engine preset (generated from {KYTY_PRESET.name} and {KYTY_TITLE_PRESET.name})"]
         lines += [f'if not defined {key} set "{key}={value}"' for key, value in preset.items()]
         (HYBRID / "u59-preset.cmd").write_text("\r\n".join(lines) + "\r\n", encoding="ascii")
     for name in ("_sd_mem", "_trophy"):

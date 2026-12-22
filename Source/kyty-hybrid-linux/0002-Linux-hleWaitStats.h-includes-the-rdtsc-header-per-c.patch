@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jetsku <59046009+Jetsku@users.noreply.github.com>
+Date: Wed, 18 Nov 2026 08:55:04 +0200
+Subject: [PATCH] Linux: hleWaitStats.h includes the rdtsc header per compiler
+
+<intrin.h> is MSVC/clang-cl only; the Linux clang build failed on it. Use
+<x86intrin.h> there, as common/prepPhases.h and bufferCache.cpp (c3837ab02) do.
+It was the last unguarded <intrin.h> outside Windows-only code.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/common/hleWaitStats.h | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/src/common/hleWaitStats.h b/src/common/hleWaitStats.h
+index 0c278d551f0bbf00d5be808c7943aa6cebbe3680..f018ca252daed45ad25837378ec93d6fba964745 100644
+--- a/src/common/hleWaitStats.h
++++ b/src/common/hleWaitStats.h
+@@ -6,8 +6,10 @@
+ #include <atomic>
+ #include <cstdint>
+ 
+-#if defined(_M_X64) || defined(__x86_64__)
++#if defined(_MSC_VER)
+ #include <intrin.h>
++#elif defined(__x86_64__)
++#include <x86intrin.h>
+ #endif
+ 
+ // wholecp measurement branch. KYTY_HLE_WAIT_STATS=1 (default off): time (TSC ticks) and calls per

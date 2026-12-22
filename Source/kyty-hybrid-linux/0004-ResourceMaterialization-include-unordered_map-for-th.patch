@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jetsku <59046009+Jetsku@users.noreply.github.com>
+Date: Wed, 18 Nov 2026 09:02:08 +0200
+Subject: [PATCH] ResourceMaterialization: include <unordered_map> for the maps
+ it declares
+
+The file uses std::unordered_map (three new maps since int21) but only had it
+through other headers; MSVC's headers pull it in, libstdc++ only through
+<functional>'s searchers. Include it directly.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../shader/recompiler/ir/passes/ResourceMaterialization.cpp      | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/src/graphics/shader/recompiler/ir/passes/ResourceMaterialization.cpp b/src/graphics/shader/recompiler/ir/passes/ResourceMaterialization.cpp
+index 2b153e855223c1edd4d92583e40ca3139bbc0e39..4f97561610d1a89d35f024252de080c04fb70eab 100644
+--- a/src/graphics/shader/recompiler/ir/passes/ResourceMaterialization.cpp
++++ b/src/graphics/shader/recompiler/ir/passes/ResourceMaterialization.cpp
+@@ -27,6 +27,7 @@
+ #include <numeric>
+ #include <set>
+ #include <string>
++#include <unordered_map>
+ #include <unordered_set>
+ #include <utility>
+ 

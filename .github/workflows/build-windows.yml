@@ -97,6 +97,7 @@ jobs:
             Build/kyty-gpu-pgo/.astrobot-kyty.json
             Tools/KytyPS5-jetsku/src/hybrid/kytyGpuNids.inc
             Tools/KytyPS5-jetsku/tools/u59-preset.json
+            Tools/KytyPS5-jetsku/tools/u59-preset.PPSA21567.json
 
   package-windows-x64:
     needs: [launcher-tests, build-anyps5, build-kyty-gpu]

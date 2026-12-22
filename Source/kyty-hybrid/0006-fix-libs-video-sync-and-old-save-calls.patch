@@ -1,0 +1,86 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: AstroHybrid-contributors <noreply@localhost>
+Date: Tue, 22 Dec 2026 12:00:00 +0000
+Subject: [PATCH] fix(libs): video sync and old save calls
+
+Video no longer follows the timing of audio buffers. Older Astro Bot versions that mount a save folder
+before creating it get one.
+---
+ src/libs/avPlayer.cpp    | 12 +++++++++---
+ src/libs/libSaveData.cpp | 30 ++++++++++++++++++++++++++++--
+ 2 files changed, 37 insertions(+), 5 deletions(-)
+
+diff --git a/src/libs/avPlayer.cpp b/src/libs/avPlayer.cpp
+index 77819c675fc04092df2b554ae24508c23155cbab..563e242617699cc71b924c2c3dac46ca4998bb02 100644
+--- a/src/libs/avPlayer.cpp
++++ b/src/libs/avPlayer.cpp
+@@ -1196,6 +1196,7 @@ public:
+ 		if (!frame) {
+ 			return false;
+ 		}
++		const bool first_audio_frame = !current_audio;
+ 		if (current_audio) {
+ 			audio_buffers.Push(std::move(current_audio->buffer));
+ 		}
+@@ -1208,9 +1209,14 @@ public:
+ 		out->details.audio.size          = current_audio->info.details.audio.size;
+ 		std::memcpy(out->details.audio.language_code,
+ 		            current_audio->info.details.audio.language_code, 4);
+-		start_time_ms = current_audio->info.time_stamp + current_audio->timestamp_offset;
+-		clock_start   = std::chrono::steady_clock::now();
+-		paused_extra  = {};
++		// The first decoded audio frame anchors a newly started/seeked stream. Do not
++		// reset the shared A/V clock for every audio callback: doing so makes video
++		// timing follow audio-buffer delivery jitter and desynchronizes cinematics.
++		if (first_audio_frame) {
++			start_time_ms = current_audio->info.time_stamp + current_audio->timestamp_offset;
++			clock_start   = std::chrono::steady_clock::now();
++			paused_extra  = {};
++		}
+ 		RecordLoopBoundary(*current_audio);
+ 		return true;
+ 	}
+diff --git a/src/libs/libSaveData.cpp b/src/libs/libSaveData.cpp
+index a0635cf48a0c41bf2899b712b4949baba43cad8c..5d5b6618db09906153a952bc9090f6bab6030bf9 100644
+--- a/src/libs/libSaveData.cpp
++++ b/src/libs/libSaveData.cpp
+@@ -962,11 +962,37 @@ int KYTY_SYSV_ABI SaveDataTransferringMount(const SaveDataTransferringMount* mou
+ 		return SAVE_DATA_ERROR_MOUNT_FULL;
+ 	}
+ 
++	// If the directory doesn't exist, create it with a default block size.
++	// This handles game versions (like 01.007.000) that call SaveDataTransferringMount
++	// before the save directory has been created by SaveDataMount3.
+ 	if (!Common::File::IsDirectoryExisting(mount_dir)) {
+-		return SAVE_DATA_ERROR_NOT_FOUND;
++		constexpr uint64_t default_blocks = 256; // Reasonable default for game saves
++		if (default_blocks < SAVE_DATA_BLOCKS_MIN || default_blocks > SAVE_DATA_BLOCKS_MAX) {
++			return SAVE_DATA_ERROR_PARAMETER;
++		}
++		const auto metadata = mount_dir / "sce_sys";
++		std::error_code error;
++		std::filesystem::create_directories(metadata, error);
++		if (error) {
++			return SAVE_DATA_ERROR_INTERNAL;
++		}
++		const int status = write_save_file(metadata / "blocks.bin", &default_blocks,
++		                                   sizeof(default_blocks));
++		if (status != OK) {
++			std::filesystem::remove_all(mount_dir, error);
++			return status;
++		}
++		const SaveDataParam initial {};
++		const int param_status = write_save_file(save_param_path(mount_dir), &initial,
++		                                         sizeof(initial));
++		if (param_status != OK) {
++			std::filesystem::remove_all(mount_dir, error);
++			return param_status;
++		}
++		LOGF("\t created save directory at %s\n", Common::PathToString(mount_dir).c_str());
+ 	}
+ 
+-	return mount_save_data(slot, mount_dir, 0, mount_result);
++	return mount_save_data(slot, mount_dir, 1, mount_result); // 1 = newly created
+ }
+ 
+ int KYTY_SYSV_ABI SaveDataUmount2(uint32_t mode, const SaveDataMountPoint* mount_point) {

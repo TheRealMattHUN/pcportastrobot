@@ -8,7 +8,7 @@ rerunning game setup with an older download. See [the ZAR guide](../Docs/ZAR.md)
 
 | File in the download | Built from |
 |---|---|
-| `Build\RunHybrid\kyty_gpu.dll` | KytyPS5 (Jetsku), tag `u59-windows-20261024-int21` (commit `744705ee1df4b0acb1af382ff5c32ca4a20aa5f7`) + `Source/kyty-hybrid/*.patch` |
+| `Build\RunHybrid\kyty_gpu.dll` | KytyPS5 (Jetsku), tag `u59-windows-20261118-int22` (commit `dd9f9901dbafc5419a8f8e98b8bda0eb80492b2c`) + `Source/kyty-hybrid/*.patch` |
 | `Build\RunHybrid\libs\*.prx`, `astrohybrid_host.dll`, `tools\relinker.exe` | AnyPS5, upstream `main` commit `319621ba2e578bd053b0baba2877fe70520e0737` + `Source/anyps5/*.patch` |
 | `tools\ps5pkgx.exe` | far-ps5pkg (`3rdparty/ps5pkg` in AnyPS5, added by patch 0041), its GPL-2.0-or-later package and image core; `licenses\ps5pkg.license.txt` |
 | `AstroHybrid.exe` | `AstroHybrid.App/` in this repository |
@@ -16,10 +16,8 @@ rerunning game setup with an older download. See [the ZAR guide](../Docs/ZAR.md)
 
 The game executable (`AstroBot*.exe`) is not in the download: the setup converts each player's own dump.
 
-This is the barebones build. `0143-feat-hybrid-barebones-build.patch`, the last patch of the Kyty series,
-removes what the earlier patches added on top of the PS5 version: DLSS, FSR, XeSS, frame generation,
-Reflex, frame-rate and game-speed options, cheats, the Control Centre, overlays and trophy popups. It also
-limits input to the DualSense. The fixes and performance work of the earlier patches stay.
+This is the barebones build. It has nothing the PS5 version lacks: no DLSS, FSR, XeSS, frame generation,
+Reflex, frame-rate or game-speed options, cheats, overlays or trophy popups. Input is limited to the DualSense.
 
 ## Getting the sources
 
@@ -44,11 +42,12 @@ if a submodule holds changes you have not saved on a branch.
 
 ## Kyty GPU runtime (`kyty_gpu.dll`)
 
-Base: https://github.com/Jetsku/KytyPS5, tag `u59-windows-20261024-int21`.
-`Source/kyty-hybrid` holds every commit between that tag and the source of the shipped DLL, including
+Base: https://github.com/Jetsku/KytyPS5, tag `u59-windows-20261118-int22`.
+`Source/kyty-hybrid` holds one patch per subject between that tag and the source of the shipped DLL, including
 the bridge (`src/hybrid/kytyGpuBridge.cpp`, `kytyGpuApi.h`, `kyty_gpu.def`, `kytyGpuNids.inc`) and the
-DLL link script (`tools/hybrid/build_kyty_gpu.py`). The older `Source/hybrid/patches` folder is a subset
-of this series, kept for history.
+DLL link script (`tools/hybrid/build_kyty_gpu.py`). `Source/kyty-hybrid-linux` holds the fixes only the Linux
+build needs, six of them from Kyty's own `ci/linux-fix-int22` branch. The older `Source/hybrid/patches` folder
+belongs to the int21 series, kept for history.
 
 Build on Windows with the Visual Studio 2022 Build Tools (C++ workload), LLVM 22.1.3, CMake, Ninja, Python
 and glslang on `PATH` (the Vulkan SDK has glslang):
@@ -60,7 +59,7 @@ Tools\hybrid\build-kyty-pgo.cmd
 ```
 
 The script configures Release with clang-cl, link-time optimization and the PGO profile
-`tools/pgo/u59-int21-1.profdata` from the int21 tag. Then it builds `kyty_emulator` and links
+`tools/pgo/u59-int22-1.profdata` from the int22 tag. Then it builds `kyty_emulator` and links
 `Build\kyty-gpu-pgo\kyty_gpu.dll` from its objects and the bridge with `tools/hybrid/build_kyty_gpu.py`.
 The top of the script lists the folders it accepts from the environment.
 

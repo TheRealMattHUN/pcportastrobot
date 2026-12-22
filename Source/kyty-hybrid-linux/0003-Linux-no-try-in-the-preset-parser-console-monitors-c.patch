@@ -1,0 +1,110 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jetsku <59046009+Jetsku@users.noreply.github.com>
+Date: Wed, 18 Nov 2026 08:56:15 +0200
+Subject: [PATCH] Linux: no try in the preset parser; console monitors compile
+ with exceptions
+
+The Linux build compiles with -fno-exceptions, where clang rejects try:
+- u59Preset.cpp Parse: parse with allow_exceptions=false; on a syntax error a
+  second SAX pass only collects nlohmann's message, so the error still names its
+  line and column (issue #85). A per-file -fexceptions would not be reliable
+  here: nlohmann picks throw or abort per translation unit, and its inline
+  parser is shared with the other (no-exceptions) units.
+- compileWatch.cpp and kytyEvents.cpp: their monitor threads catch logging and
+  thread-start failures like hangWatchdog.cpp and profiler.cpp, so they join
+  those two in common's per-source -fexceptions list (Linux only; clang-cl
+  builds with /EHsc already).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/common/CMakeLists.txt |  9 +++++---
+ src/common/u59Preset.cpp  | 47 +++++++++++++++++++++++++++++++++------
+ 2 files changed, 46 insertions(+), 10 deletions(-)
+
+diff --git a/src/common/CMakeLists.txt b/src/common/CMakeLists.txt
+index 1120e2b460809ea0213ca991a06847e00ac0b122..fb9270ec7986fbff21219d904692b823015598aa 100644
+--- a/src/common/CMakeLists.txt
++++ b/src/common/CMakeLists.txt
+@@ -14,10 +14,13 @@ endif()
+ 
+ add_library(common STATIC ${common_src} ${common_headers})
+ 
+-# Loading/watchdog diagnostics handle filesystem and thread-start exceptions locally.
+-# Other sources retain the project's no-exceptions compilation policy.
++# Loading/watchdog diagnostics handle filesystem and thread-start exceptions locally, and the
++# console monitors (compile waits, KYTY_EVENT lines) keep a logging failure or a thread that
++# cannot start from ending the emulator. Other sources retain the project's no-exceptions
++# compilation policy.
+ if(LINUX)
+-	set_property(SOURCE profiler.cpp hangWatchdog.cpp APPEND PROPERTY COMPILE_OPTIONS -fexceptions)
++	set_property(SOURCE profiler.cpp hangWatchdog.cpp compileWatch.cpp kytyEvents.cpp
++		APPEND PROPERTY COMPILE_OPTIONS -fexceptions)
+ endif()
+ set(localization_dir "${PROJECT_SOURCE_DIR}/assets/localization")
+ file(GLOB localization_catalogs CONFIGURE_DEPENDS "${localization_dir}/*.json")
+diff --git a/src/common/u59Preset.cpp b/src/common/u59Preset.cpp
+index 533d4d25c32ce54a8f14b2ef0f8b70b4a48af80f..81176096aec799e2d38ef1b6259f5c2ba3db8c89 100644
+--- a/src/common/u59Preset.cpp
++++ b/src/common/u59Preset.cpp
+@@ -12,21 +12,54 @@
+ 
+ namespace Common::U59Preset {
+ 
++namespace {
++
++// Keeps the parser's first error message and drops every value. Most of the emulator (the Linux
++// build in full) compiles without exceptions, so the message is taken from the SAX interface
++// instead of a caught parse_error.
++class ErrorCollector final: public nlohmann::json::json_sax_t {
++public:
++	std::string message;
++
++	bool null() override { return true; }
++	bool boolean(bool /*value*/) override { return true; }
++	bool number_integer(number_integer_t /*value*/) override { return true; }
++	bool number_unsigned(number_unsigned_t /*value*/) override { return true; }
++	bool number_float(number_float_t /*value*/, const string_t& /*text*/) override { return true; }
++	bool string(string_t& /*value*/) override { return true; }
++	bool binary(binary_t& /*value*/) override { return true; }
++	bool start_object(std::size_t /*elements*/) override { return true; }
++	bool key(string_t& /*value*/) override { return true; }
++	bool end_object() override { return true; }
++	bool start_array(std::size_t /*elements*/) override { return true; }
++	bool end_array() override { return true; }
++	bool parse_error(std::size_t /*position*/, const std::string& /*last_token*/,
++	                 const nlohmann::json::exception& ex) override {
++		message = ex.what();
++		return false;
++	}
++};
++
++} // namespace
++
+ bool Parse(std::string_view text, std::vector<Entry>& entries, std::string& error) {
+ 	entries.clear();
+ 	// Hand-edited presets (issue #85: two keys added, then the whole file was not applied and the
+ 	// game ran on the code defaults): a trailing comma and // comments are accepted, and any other
+ 	// syntax error names its line and column.
+-	nlohmann::json document;
+-	try {
+-		document = nlohmann::json::parse(text.begin(), text.end(), nullptr, true,
+-		                                 /*ignore_comments=*/true, /*ignore_trailing_commas=*/true);
+-	} catch (const nlohmann::json::parse_error& e) {
+-		std::string_view what = e.what();
++	nlohmann::json document = nlohmann::json::parse(text.begin(), text.end(), nullptr, /*allow_exceptions=*/false,
++	                                                /*ignore_comments=*/true, /*ignore_trailing_commas=*/true);
++	if (document.is_discarded()) {
++		// A second pass with the same options only for the message ("parse error at line 3, column 3: ...").
++		ErrorCollector collector;
++		(void)nlohmann::json::sax_parse(text.begin(), text.end(), &collector, nlohmann::json::input_format_t::json,
++		                                /*strict=*/true, /*ignore_comments=*/true, /*ignore_trailing_commas=*/true);
++		std::string_view what = collector.message;
+ 		if (const auto at = what.find("] "); what.starts_with("[json.exception") && at != what.npos) {
+ 			what.remove_prefix(at + 2);
+ 		}
+-		error = fmt::format("not valid JSON ({}); check for a missing comma or quote", what);
++		error = fmt::format("not valid JSON ({}); check for a missing comma or quote",
++		                    what.empty() ? std::string_view("syntax error") : what);
+ 		return false;
+ 	}
+ 	if (!document.is_object()) {

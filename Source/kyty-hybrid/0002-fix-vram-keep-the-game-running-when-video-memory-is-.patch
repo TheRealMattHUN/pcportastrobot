@@ -1,0 +1,922 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: AstroHybrid-contributors <noreply@localhost>
+Date: Tue, 22 Dec 2026 12:00:00 +0000
+Subject: [PATCH] fix(vram): keep the game running when video memory is full
+
+Free unused images when an allocation fails, count images that wait for deletion, and fall back to
+system memory.
+---
+ src/graphics/host_gpu/graphicContext.h        |  19 +-
+ .../host_gpu/renderer/cache/streamBuffer.cpp  |  97 ++++++-
+ .../host_gpu/renderer/cache/textureCache.cpp  |  65 ++++-
+ .../host_gpu/renderer/cache/textureCache.h    |   8 +-
+ .../host_gpu/renderer/image/imageView.cpp     |   2 +-
+ src/graphics/host_gpu/vma.cpp                 | 271 +++++++++++++++---
+ src/graphics/host_gpu/vramBudget.h            |  52 ++++
+ tests/VramBudgetTests.cpp                     |  33 +++
+ 8 files changed, 477 insertions(+), 70 deletions(-)
+
+diff --git a/src/graphics/host_gpu/graphicContext.h b/src/graphics/host_gpu/graphicContext.h
+index 7a40e617b1e921aadbafff56f336137a62904e11..8832e9265ad33e217ff3850e0ed82952fd05b3c0 100644
+--- a/src/graphics/host_gpu/graphicContext.h
++++ b/src/graphics/host_gpu/graphicContext.h
+@@ -12,6 +12,7 @@
+ #include <atomic>
+ #include <chrono>
+ #include <cstdint>
++#include <functional>
+ #include <map>
+ #include <memory>
+ #include <mutex>
+@@ -153,6 +154,9 @@ struct GraphicContext {
+ 	// VK_EXT_depth_clip_enable: depth clipping set apart from the always-on depth clamp (the DB's
+ 	// behaviour). Without it, pipelines clamp only where the guest turns Z clipping off.
+ 	bool                               depth_clip_enable_enabled             = false;
++	// VK_EXT_image_view_min_lod: optional per-view minLod clamping (#211); without it, views omit
++	// VkImageViewMinLodCreateInfoEXT so GPUs lacking the extension still start.
++	bool                               image_view_min_lod_enabled            = false;
+ 	// robustBufferAccess2 (ee034be4b): out-of-range storage accesses read zero / drop writes.
+ 	bool                               robust_buffer_access_enabled          = false;
+ 	// R8/R8G8 sRGB formats sample with linear filtering (e914ec6db): 8 and 8_8 sRGB textures.
+@@ -312,7 +316,8 @@ struct GraphicContext {
+ 	void               LogMemoryBudget() const;
+ 	[[nodiscard]] bool CanReportMemoryUsage() const noexcept { return memory_budget_ext_enabled; }
+ 	[[nodiscard]] uint64_t GetDeviceMemoryUsage() const;
+-	[[nodiscard]] uint64_t GetTotalMemoryBudget() const;
++	// Optionally return usage from the same heap-budget snapshot.
++	[[nodiscard]] uint64_t GetTotalMemoryBudget(uint64_t* usage_out = nullptr) const;
+ 
+ 	struct HeapUsage {
+ 		uint64_t usage        = 0; // Whole process, as reported by VK_EXT_memory_budget.
+@@ -331,6 +336,10 @@ struct GraphicContext {
+ 	// An allocation failed for lack of device memory: destroys what is only retained for reuse
+ 	// (the native image pool) before the caller retries. Returns the bytes released.
+ 	uint64_t               ReleaseRetainedMemory();
++	// Set by the texture cache: frees cached images not used for a few frames, up to the given bytes,
++	// when an allocation failed for lack of device memory (streamBuffer.cpp). Returns the bytes freed
++	// (0 when the cache is busy on this or another thread). Empty while no texture cache exists.
++	std::function<uint64_t(uint64_t)> relieve_memory_pressure;
+ 	// KYTY_TEXTURE_SPARSE_RESIDENCY (sparse_residency_image_enabled): creates `info` as a sparse
+ 	// residency image with memory bound behind levels >= first_level only (a single-layer,
+ 	// single-sample 2D image whose format, usage and flags support sparse residency; false and
+@@ -347,7 +356,10 @@ struct GraphicContext {
+ 	// because sampled views span non-resident levels) access the levels being bound.
+ 	[[nodiscard]] bool     CreateSparseImage(const vk::ImageCreateInfo& info, uint32_t first_level,
+ 	                                         VulkanImage& image);
+-	void                   BindSparseImageLevels(VulkanImage& image, uint32_t first_level,
++	// Out of video memory, the bind retries after releasing retained images and then in any memory
++	// type the image allows (KYTY_IMAGE_SYSMEM_FALLBACK). False when no memory was found: nothing
++	// was bound and the image keeps its current levels.
++	bool                   BindSparseImageLevels(VulkanImage& image, uint32_t first_level,
+ 	                                             vk::Semaphore wait_semaphore = nullptr,
+ 	                                             uint64_t      wait_value     = 0);
+ 	// The timeline semaphore image binds signal, and the newest value signalled by a bind that may
+@@ -431,6 +443,9 @@ struct VulkanImage {
+ 		uint64_t                   block_size       = 0;
+ 		uint32_t                   memory_type_bits = 0;
+ 		uint64_t                   bytes            = 0;
++		// No memory could be found for a later bind (video and system memory full): the image keeps
++		// the levels it has and no further bind is tried for it.
++		bool                       bind_failed      = false;
+ 		std::vector<VmaAllocation> allocations;
+ 	};
+ 	std::unique_ptr<SparseState> sparse;
+diff --git a/src/graphics/host_gpu/renderer/cache/streamBuffer.cpp b/src/graphics/host_gpu/renderer/cache/streamBuffer.cpp
+index f08e36b8c17348da470127cfaef8cf9a8d490cee..a7164b5b52f5aebcbcb8b85669e70f8474e2e2f1 100644
+--- a/src/graphics/host_gpu/renderer/cache/streamBuffer.cpp
++++ b/src/graphics/host_gpu/renderer/cache/streamBuffer.cpp
+@@ -9,6 +9,7 @@
+ #include "graphics/host_gpu/graphicContext.h"
+ #include "graphics/host_gpu/renderer/commandScheduler.h"
+ #include "graphics/host_gpu/renderer/gpuOpProfiler.h"
++#include "graphics/host_gpu/vramBudget.h"
+ #include "graphics/host_gpu/vramStats.h"
+ 
+ #include <array>
+@@ -154,7 +155,29 @@ Buffer::Buffer(GraphicContext& graphics, CommandScheduler& scheduler, MemoryUsag
+ 
+ 	VmaAllocationInfo allocation_result {};
+ 	VkBuffer          native_buffer = VK_NULL_HANDLE;
+-	const auto        create        = [&] {
++	// KYTY_DEBUG_FAIL_BUFFER_ALLOC=N (test): the first N attempts that prefer video memory fail as if
++	// it were full, to exercise the fallbacks below.
++	static std::atomic<int64_t> debug_fail_remaining {[] {
++		const auto* value = std::getenv("KYTY_DEBUG_FAIL_BUFFER_ALLOC");
++		return value != nullptr ? std::strtoll(value, nullptr, 10) : int64_t {0};
++	}()};
++	// KYTY_DEBUG_FAIL_BUFFER_ALLOC_AFTER=M (test): those failures start only after M video-memory
++	// buffer allocations, so they happen in play, when the texture cache holds images it can evict.
++	static std::atomic<int64_t> debug_fail_after {[] {
++		const auto* value = std::getenv("KYTY_DEBUG_FAIL_BUFFER_ALLOC_AFTER");
++		return value != nullptr ? std::strtoll(value, nullptr, 10) : int64_t {0};
++	}()};
++	const auto create = [&] {
++		if (allocation_info.usage != VMA_MEMORY_USAGE_AUTO_PREFER_HOST &&
++		    debug_fail_after.load(std::memory_order_relaxed) <= 0 &&
++		    debug_fail_remaining.load(std::memory_order_relaxed) > 0 &&
++		    debug_fail_remaining.fetch_sub(1, std::memory_order_relaxed) > 0) {
++			return vk::Result::eErrorOutOfDeviceMemory;
++		}
++		if (allocation_info.usage != VMA_MEMORY_USAGE_AUTO_PREFER_HOST &&
++		    debug_fail_after.load(std::memory_order_relaxed) > 0) {
++			debug_fail_after.fetch_sub(1, std::memory_order_relaxed);
++		}
+ 		return static_cast<vk::Result>(vmaCreateBuffer(
+ 		    graphics.allocator, static_cast<const VkBufferCreateInfo*>(buffer_info), &allocation_info,
+ 		    &native_buffer, &m_allocation, &allocation_result));
+@@ -163,27 +186,71 @@ Buffer::Buffer(GraphicContext& graphics, CommandScheduler& scheduler, MemoryUsag
+ 	if (result != vk::Result::eSuccess) {
+ 		// Out of budget (VRAM full: a big texture pack, a smaller card). Not fatal: release what is
+ 		// only retained for reuse and retry, then retry past the budget. Windows (WDDM) then pages
+-		// the allocation to system memory, slower but running; only a refusal of that stops here.
++		// the allocation to system memory, slower but running.
++		// KYTY_BUFFER_RETRY_DEVICE_LOCAL=1 (default off): retry DEVICE_LOCAL without
++		// VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT before invoking relieve_memory_pressure, so a
++		// conservative VMA budget refusal does not evict GPU-modified textures when VRAM still fits.
++		static const bool retry_device_local_first = [] {
++			const auto* value = std::getenv("KYTY_BUFFER_RETRY_DEVICE_LOCAL");
++			return value != nullptr && std::strcmp(value, "1") == 0;
++		}();
+ 		graphics.LogMemoryBudget();
+-		const auto released = graphics.ReleaseRetainedMemory();
+-		result              = create();
+-		bool over_budget    = false;
+-		if (result != vk::Result::eSuccess) {
+-			allocation_info.flags &= ~static_cast<VmaAllocationCreateFlags>(
+-			    VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT);
+-			result      = create();
+-			over_budget = result == vk::Result::eSuccess;
++		uint64_t released      = 0;
++		uint64_t evicted       = 0;
++		bool     over_budget   = false;
++		bool     system_memory = false;
++		const auto plan        = VramBudget::PlanBufferRecovery(retry_device_local_first);
++		for (const auto step: plan.steps) {
++			if (result == vk::Result::eSuccess) {
++				break;
++			}
++			switch (step) {
++			case VramBudget::BufferRecoveryAction::ReleaseRetained:
++				released = graphics.ReleaseRetainedMemory();
++				result   = create();
++				break;
++			case VramBudget::BufferRecoveryAction::EvictImages:
++				if (graphics.relieve_memory_pressure) {
++					// Free unused cached images now (TextureCache::RelieveMemoryPressure), then
++					// retry in video memory before going past the budget or to system memory.
++					evicted = graphics.relieve_memory_pressure(size + size / 2);
++					if (evicted != 0) {
++						(void)graphics.ReleaseRetainedMemory();
++						result = create();
++					}
++				}
++				break;
++			case VramBudget::BufferRecoveryAction::OverBudgetDeviceLocal:
++				allocation_info.flags &= ~static_cast<VmaAllocationCreateFlags>(
++				    VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT);
++				result      = create();
++				over_budget = result == vk::Result::eSuccess;
++				break;
++			case VramBudget::BufferRecoveryAction::SystemMemoryFallback:
++				// Still refused (pcportastrobot #155: a 272 MB buffer at 4K on an 8 GB card ended
++				// the game with ErrorOutOfDeviceMemory): place it in system memory, as images do
++				// since 1.2.2. The GPU reads it over PCIe, slower, but the game goes on.
++				allocation_info.usage          = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
++				allocation_info.requiredFlags  = 0;
++				allocation_info.preferredFlags = VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
++				allocation_info.flags &= ~static_cast<VmaAllocationCreateFlags>(
++				    VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT);
++				result        = create();
++				system_memory = result == vk::Result::eSuccess;
++				break;
++			}
+ 		}
+ 		static std::atomic<uint32_t> reported {0};
+ 		if (reported.fetch_add(1, std::memory_order_relaxed) < 8) {
+ 			Log::WriteToConsoleAndLog(fmt::format(
+-			    "Kyty VRAM: a {}-byte buffer did not fit the memory budget; released {} retained bytes "
+-			    "and retried: {}\n",
+-			    size, released,
++			    "Kyty VRAM: a {}-byte buffer did not fit the memory budget; released {} retained bytes, "
++			    "evicted {} bytes of unused images and retried: {}\n",
++			    size, released, evicted,
+ 			    result != vk::Result::eSuccess
+ 			        ? vk::to_string(result)
+-			        : std::string(over_budget ? "created past the budget (may page to system memory)"
+-			                                  : "created")));
++			        : std::string(system_memory ? "created in system memory (slower)"
++			                      : over_budget ? "created past the budget (may page to system memory)"
++			                                    : "created")));
+ 		}
+ 	}
+ 	EXIT_NOT_IMPLEMENTED(result != vk::Result::eSuccess);
+diff --git a/src/graphics/host_gpu/renderer/cache/textureCache.cpp b/src/graphics/host_gpu/renderer/cache/textureCache.cpp
+index 1ee95be28b67f069de7ea9839675d603f93d5901..25cba0e90350c08ac5166c07e7c2b0daf1c3c288 100644
+--- a/src/graphics/host_gpu/renderer/cache/textureCache.cpp
++++ b/src/graphics/host_gpu/renderer/cache/textureCache.cpp
+@@ -555,6 +555,7 @@ TextureCache::TextureCache(GraphicContext& graphics, CommandScheduler& scheduler
+       m_readback_linear_images(Config::ReadbackLinearImagesEnabled()),
+       m_readback_tiled_images(Config::ReadbackTiledImagesEnabled()),
+       m_readback_storage_images(Config::ReadbackStorageImagesEnabled()) {
++	m_graphics.relieve_memory_pressure = [this](uint64_t bytes) { return RelieveMemoryPressure(bytes); };
+ 	m_image_page_counts = std::make_unique<std::atomic<uint32_t>[]>(
+ 	    size_t {1} << (ImagePageTable::kAddressSpaceBits - ImagePageTable::kPageBits));
+ 	m_fault_fast_path = EnvNotZero("KYTY_TEXTURE_FAULT_FAST_PATH");
+@@ -808,6 +809,7 @@ StreamBuffer& TextureCache::StagingRing() {
+ }
+ 
+ TextureCache::~TextureCache() {
++	m_graphics.relieve_memory_pressure = nullptr;
+ 	if (m_staging_copier) {
+ 		// The scheduler has drained by now; no later submission may wait on the copier.
+ 		m_scheduler.SetSubmitDependency(nullptr);
+@@ -1437,11 +1439,10 @@ void TextureCache::DeleteImage(ImageId id) {
+ 	}
+ 	UnregisterImage(id);
+ 	if (m_scheduler.Active()) {
+-		uint64_t retiring_bytes = 0;
+-		if (m_pressure_gc_enabled) {
+-			retiring_bytes = m_graphics.NativeImageBytes(image->backing);
+-			m_pressure_retirement_bytes += retiring_bytes;
+-		}
++		// Budget GC is a live switch: account for deferred retirement under both policies.
++		const uint64_t retiring_bytes = m_graphics.CanReportMemoryUsage()
++		    ? m_graphics.NativeImageBytes(image->backing) : 0;
++		m_pressure_retirement_bytes += retiring_bytes;
+ 		m_scheduler.DeferOperation([this, id, retiring_bytes] {
+ 			m_slot_images.erase(id);
+ 			NoteImageStateChange();
+@@ -11551,7 +11552,8 @@ int TextureCache::VerifyGcFixRoundTrip(ImageId id) {
+ 	return differ == 0 ? 1 : 0;
+ }
+ 
+-bool TextureCache::IdleRetirable(const Image& image, uint64_t frame, uint64_t min_age) const {
++bool TextureCache::IdleRetirable(const Image& image, uint64_t frame, uint64_t min_age,
++                                 bool allow_stale_gpu) const {
+ 	// What the submission-age collector frees without a download: clean of GPU writes (the guest
+ 	// bytes or the buffer cache hold the contents, a later use recreates and refreshes it), and
+ 	// not a stencil association, a bound resource, a render target or a presentation surface.
+@@ -11560,8 +11562,9 @@ bool TextureCache::IdleRetirable(const Image& image, uint64_t frame, uint64_t mi
+ 	// memory holds older bytes; a tiled image has no download path, and KYTY_ALIAS_BYTES would only
+ 	// move the bytes into a cache buffer of the same size). An age says nothing about a later read:
+ 	// a probe or impostor rendered once and sampled minutes later would come back as stale guest
+-	// bytes. Freeing them needs a download into guest memory first, not an age.
+-	return image.registered && !image.depth_id && !image.IsGpuModified() && !image.bindless_pinned &&
++	// bytes. Freeing them needs a download into guest memory first, not an age. The exception is
++	// allow_stale_gpu: an allocation that would otherwise end the game.
++	return image.registered && !image.depth_id && (allow_stale_gpu || !image.IsGpuModified()) && !image.bindless_pinned &&
+ 	       !image.binding.is_bound && !image.binding.is_target && !image.usage.video_out &&
+ 	       frame - std::min(frame, image.frame_accessed_last) > min_age;
+ }
+@@ -11578,7 +11581,8 @@ bool TextureCache::RunBudgetGarbageCollector(uint64_t frame) {
+ 	m_budget_frame    = frame;
+ 	const auto budget = m_graphics.GetTotalMemoryBudget();
+ 	m_budget_last     = budget;
+-	const auto plan   = VramBudget::PlanImages(budget, m_total_used_memory, m_pressure_frames);
++	const auto plan = VramBudget::PlanImagesWithRetirements(
++	    budget, m_total_used_memory, m_pressure_frames, m_pressure_retirement_bytes);
+ 	if (!plan.retire) {
+ 		return true;
+ 	}
+@@ -11622,8 +11626,45 @@ bool TextureCache::KeptIdlePool(const Image& image) const {
+ 	return big_budget;
+ }
+ 
++// An allocation found video memory full (pcportastrobot #155, #170: a 270-310 MB buffer at 4K on an
++// 8 GB card, refused in video memory and then in system memory, ended the game with 321). The budget
++// collector runs once per frame and aims at three quarters of the budget, so nothing gave the room
++// back at once: free clean images unused for two frames or more, oldest first, now. Skipped (0) when
++// the cache lock is held, by this thread (the allocation happens inside the cache) or another one.
++uint64_t TextureCache::RelieveMemoryPressure(uint64_t bytes) {
++	if (!m_lock.try_lock()) {
++		return 0;
++	}
++	const auto frame = m_frame.load(std::memory_order_relaxed);
++	uint64_t   freed = RetireUnusedImages(frame, 2, 4096, bytes);
++	uint64_t   stale_gpu_freed = 0;
++	if (freed < bytes) {
++		// Emergency OOM relief (#114): when clean images were not enough, evict unbound
++		// GPU-modified render/depth/storage targets unused for >= 600 frames rather than
++		// failing the allocation with ErrorOutOfDeviceMemory.
++		stale_gpu_freed = RetireUnusedImages(frame, 600, 256, bytes - freed, false, true);
++		freed += stale_gpu_freed;
++	}
++	m_lock.unlock();
++	if (freed != 0) {
++		static std::atomic<uint32_t> reported {0};
++		if (reported.fetch_add(1, std::memory_order_relaxed) < 16) {
++			if (stale_gpu_freed != 0) {
++				std::printf("Kyty VRAM: evicted %" PRIu64 " MiB of unused images (%" PRIu64
++				            " MiB stale targets) to make room\n",
++				            freed >> 20u, stale_gpu_freed >> 20u);
++			} else {
++				std::printf("Kyty VRAM: evicted %" PRIu64 " MiB of unused images to make room\n",
++				            freed >> 20u);
++			}
++			std::fflush(stdout);
++		}
++	}
++	return freed;
++}
++
+ uint64_t TextureCache::RetireUnusedImages(uint64_t frame, uint64_t min_age, size_t max_count,
+-                                          uint64_t enough, bool idle_pass) {
++                                          uint64_t enough, bool idle_pass, bool allow_stale_gpu) {
+ 	if (frame <= min_age) {
+ 		return 0;
+ 	}
+@@ -11642,7 +11683,7 @@ uint64_t TextureCache::RetireUnusedImages(uint64_t frame, uint64_t min_age, size
+ 	// LRU head) are passed over, not counted as deletions.
+ 	m_lru_cache.ForEachItemBelow(limit_tick, [&](ImageId id) {
+ 		const auto* image = m_slot_images.try_get(id);
+-		if (image != nullptr && IdleRetirable(*image, frame, min_age) &&
++		if (image != nullptr && IdleRetirable(*image, frame, min_age, allow_stale_gpu) &&
+ 		    !(idle_pass && KeptIdlePool(*image))) {
+ 			candidates.push_back(id);
+ 		}
+@@ -11655,7 +11696,7 @@ uint64_t TextureCache::RetireUnusedImages(uint64_t frame, uint64_t min_age, size
+ 		}
+ 		// Freeing a depth image frees its stencil associations: check again.
+ 		const auto* image = m_slot_images.try_get(id);
+-		if (image == nullptr || !IdleRetirable(*image, frame, min_age)) {
++		if (image == nullptr || !IdleRetirable(*image, frame, min_age, allow_stale_gpu)) {
+ 			continue;
+ 		}
+ 		freed += image->AccountedSize();
+diff --git a/src/graphics/host_gpu/renderer/cache/textureCache.h b/src/graphics/host_gpu/renderer/cache/textureCache.h
+index c4765fcc6faa608be7871fe363afdb599330c368..52bbd6e4a8285e3f8044a46a5acd5935a4672c91 100644
+--- a/src/graphics/host_gpu/renderer/cache/textureCache.h
++++ b/src/graphics/host_gpu/renderer/cache/textureCache.h
+@@ -483,6 +483,8 @@ public:
+ 	[[nodiscard]] static bool LightGridGuestApplies(const Image& image);
+ 	static void ProbeLightGrid(const ImageInfo& info, uint64_t shader_hash);
+ 	void RunGarbageCollector();
++	// GraphicContext::relieve_memory_pressure: images unused for 2+ frames, oldest first, up to `bytes`.
++	uint64_t RelieveMemoryPressure(uint64_t bytes);
+ 	// KYTY_BINDLESS_GUEST_DROP_FRAMES: no heap key refers to this bindless image any more (the
+ 	// guest replaced or cleared its entries): free it once no draw has used it for that many
+ 	// frames, whatever the memory pressure (RunGarbageCollector). Any thread but m_lock's holder.
+@@ -872,11 +874,13 @@ private:
+ 	// may not free), images unused for K frames are freed the same way, once per frame, oldest
+ 	// first, until usage is under the trigger (K/4, at least 2, above the critical mark).
+ 	// m_frame_ticks: the GC tick each recent frame began at (LRU ticks are GC ticks).
+-	[[nodiscard]] bool IdleRetirable(const Image& image, uint64_t frame, uint64_t min_age) const;
++	[[nodiscard]] bool IdleRetirable(const Image& image, uint64_t frame, uint64_t min_age,
++	                                 bool allow_stale_gpu = false) const;
+ 	void               NoteFrameTick(uint64_t frame, uint64_t tick);
+ 	// Returns the AccountedSize bytes freed (stops past `enough`).
+ 	uint64_t           RetireUnusedImages(uint64_t frame, uint64_t min_age, size_t max_count,
+-	                                      uint64_t enough, bool idle_pass = false);
++	                                      uint64_t enough, bool idle_pass = false,
++	                                      bool allow_stale_gpu = false);
+ 	// KYTY_VRAM_IDLE_KEEP_POOLS_MB=<n> (default 0: off): the idle pass (KYTY_VRAM_IDLE_FRAMES)
+ 	// passes over sampled-only one-level texture arrays of n MiB and more while the device budget
+ 	// is 12 GiB or more; pressure and budget collection still take them.
+diff --git a/src/graphics/host_gpu/renderer/image/imageView.cpp b/src/graphics/host_gpu/renderer/image/imageView.cpp
+index 6932aed02ab142cf8c42f425ef328897fcdd1ef6..35a67a7ec456d6fb02555bc57767499535cf2d3a 100644
+--- a/src/graphics/host_gpu/renderer/image/imageView.cpp
++++ b/src/graphics/host_gpu/renderer/image/imageView.cpp
+@@ -382,7 +382,7 @@ vk::ImageView Image::FindView(const ImageViewInfo& view_info) {
+ 		usage.usage &= ~vk::ImageUsageFlagBits::eColorAttachment;
+ 	}
+ 	vk::ImageViewMinLodCreateInfoEXT min_lod {};
+-	if (normalized.min_lod != 0) {
++	if (normalized.min_lod != 0 && m_graphics.image_view_min_lod_enabled) {
+ 		min_lod.minLod = static_cast<float>(normalized.base_level) +
+ 		                 static_cast<float>(normalized.min_lod) / 256.0f;
+ 		usage.pNext    = &min_lod;
+diff --git a/src/graphics/host_gpu/vma.cpp b/src/graphics/host_gpu/vma.cpp
+index d1ff6971f55675e7a395bed10c79fe4947df179f..c9ce8ac1fa2a85f7f71528943dd62d6685538eaa 100644
+--- a/src/graphics/host_gpu/vma.cpp
++++ b/src/graphics/host_gpu/vma.cpp
+@@ -65,16 +65,15 @@ uint64_t BudgetCapBytes() {
+ // ~25 2048^2 BC7 images. KYTY_NATIVE_IMAGE_POOL=0 disables the pool (it is on by default);
+ // KYTY_NATIVE_IMAGE_POOL_MB (default 1024, at most an eighth of the device budget) and
+ // KYTY_NATIVE_IMAGE_POOL_COUNT (default 1024) bound the retained images.
+-uint64_t RetiredImageByteLimit(const GraphicContext& graphics) {
++
++uint64_t RetiredImageByteLimit(uint64_t budget) {
+ 	static const uint64_t configured = [] {
+ 		const auto* value = std::getenv("KYTY_NATIVE_IMAGE_POOL_MB");
+ 		return (value != nullptr ? std::strtoull(value, nullptr, 10) : 1024ull) * 1024ull * 1024ull;
+ 	}();
+-	static const uint64_t limit = [&graphics] {
+-		const auto budget = graphics.GetTotalMemoryBudget();
+-		return budget != 0 ? std::min(configured, budget / 8) : configured;
+-	}();
+-	return limit;
++	// The driver budget can shrink when another application starts using VRAM.
++	// Cache only the configured ceiling, never the first device budget.
++	return VramBudget::RetiredImagePoolLimitBytes(configured, budget);
+ }
+ 
+ size_t RetiredImageCountLimit() {
+@@ -103,6 +102,39 @@ static bool ImageSystemMemoryFallbackEnabled() {
+ 	return enabled;
+ }
+ 
++// Short cooldown after an evicted VRAM image allocation still fails: avoids hammering the driver
++// and eviction lock on every texture during a VRAM pressure burst on 6-8 GB cards.
++static std::atomic<int64_t>  g_vram_image_cooldown_until_ns {0};
++static std::atomic<uint64_t> g_vram_image_cooldown_min_bytes {UINT64_MAX};
++
++static int64_t VramSteadyNowNs() {
++	return std::chrono::duration_cast<std::chrono::nanoseconds>(
++	           std::chrono::steady_clock::now().time_since_epoch())
++	    .count();
++}
++
++static bool InVramImageCooldown(uint64_t bytes) {
++	if (!ImageSystemMemoryFallbackEnabled()) return false;
++	const int64_t until = g_vram_image_cooldown_until_ns.load(std::memory_order_relaxed);
++	if (until == 0 || VramSteadyNowNs() >= until) return false;
++	return bytes >= g_vram_image_cooldown_min_bytes.load(std::memory_order_relaxed);
++}
++
++static void RecordVramImageCooldown(uint64_t bytes) {
++	constexpr int64_t kCooldownNs = 250ll * 1000ll * 1000ll;
++	const int64_t     now         = VramSteadyNowNs();
++	const int64_t     prev_until  = g_vram_image_cooldown_until_ns.load(std::memory_order_relaxed);
++	if (now >= prev_until) {
++		g_vram_image_cooldown_min_bytes.store(bytes, std::memory_order_relaxed);
++	} else {
++		uint64_t cur = g_vram_image_cooldown_min_bytes.load(std::memory_order_relaxed);
++		while (bytes < cur && !g_vram_image_cooldown_min_bytes.compare_exchange_weak(
++		                          cur, bytes, std::memory_order_relaxed)) {
++		}
++	}
++	g_vram_image_cooldown_until_ns.store(now + kCooldownNs, std::memory_order_relaxed);
++}
++
+ // KYTY_NATIVE_IMAGE_POOL_IDLE_MS=N (default 0: off): a retained native image that no create has
+ // reused for N ms is destroyed (TrimRetiredImages, from the garbage collector). The pool then holds
+ // what the current churn recycles instead of up to its whole limit of images retired in earlier
+@@ -124,13 +156,20 @@ std::chrono::milliseconds RetiredImageIdleLimit() {
+ // The native image pool keeps nothing while device usage is at this mark: the planning budget, or
+ // with KYTY_VRAM_GC_BUDGET the image collector's trigger (it frees cached images there; holding
+ // retired native images instead would only move the pressure).
+-bool PoolPressure(const GraphicContext& graphics) {
++bool PoolPressure(const GraphicContext& graphics, uint64_t* planning_budget = nullptr) {
+ 	if (!graphics.CanReportMemoryUsage()) {
++		if (planning_budget != nullptr) {
++			*planning_budget = graphics.GetTotalMemoryBudget();
++		}
+ 		return false;
+ 	}
+-	const auto budget = graphics.GetTotalMemoryBudget();
+-	const auto mark   = VramBudget::GcEnabled() ? VramBudget::ImageTrigger(budget) : budget;
+-	return graphics.GetDeviceMemoryUsage() >= mark;
++	uint64_t usage = 0;
++	const auto budget = graphics.GetTotalMemoryBudget(&usage);
++	if (planning_budget != nullptr) {
++		*planning_budget = budget;
++	}
++	const auto mark = VramBudget::GcEnabled() ? VramBudget::ImageTrigger(budget) : budget;
++	return usage >= mark;
+ }
+ 
+ bool CanRecycleImage(const vk::ImageCreateInfo& info) {
+@@ -532,7 +571,14 @@ bool GraphicContext::CreateSparseImage(const vk::ImageCreateInfo& info, uint32_t
+ 	image.subresource_states.clear();
+ 	image.pool_eligible    = false;
+ 	image.pool_create_info = vk::ImageCreateInfo {};
+-	BindSparseImageLevels(image, first_level);
++	if (!BindSparseImageLevels(image, first_level)) {
++		// No memory at all for the resident levels: undo, so the caller makes an ordinary image
++		// (CreateImage has its own system-memory fallback) instead of a sparse one.
++		device.destroyImage(native, nullptr);
++		image.image = nullptr;
++		image.sparse.reset();
++		return false;
++	}
+ 	if (HangTrace::Enabled()) {
+ 		HangTrace::RecordNativeImage(true, false, static_cast<uint32_t>(sparse_info.format),
+ 		                             sparse_info.extent.width, sparse_info.extent.height,
+@@ -572,14 +618,36 @@ void GraphicContext::WaitSparseBinds() {
+ 	RequireVulkanSuccess(device.waitSemaphores(&wait, UINT64_MAX), "wait for sparse image binds");
+ }
+ 
+-void GraphicContext::BindSparseImageLevels(VulkanImage& image, uint32_t first_level,
++// KYTY_DEBUG_FAIL_SPARSE_ALLOC=N / KYTY_DEBUG_FAIL_IMAGE_ALLOC=N: the first N video-memory
++// allocations of that kind fail as if video memory were full (tests the fallbacks below).
++static int64_t DebugFailCount(const char* name) {
++	const auto* value = std::getenv(name);
++	return value != nullptr ? std::strtoll(value, nullptr, 10) : 0;
++}
++
++static bool DebugFailSparseAllocation() {
++	static std::atomic<int64_t> remaining {DebugFailCount("KYTY_DEBUG_FAIL_SPARSE_ALLOC")};
++	return remaining.load(std::memory_order_relaxed) > 0 &&
++	       remaining.fetch_sub(1, std::memory_order_relaxed) > 0;
++}
++
++static bool DebugFailImageAllocation() {
++	static std::atomic<int64_t> remaining {DebugFailCount("KYTY_DEBUG_FAIL_IMAGE_ALLOC")};
++	return remaining.load(std::memory_order_relaxed) > 0 &&
++	       remaining.fetch_sub(1, std::memory_order_relaxed) > 0;
++}
++
++bool GraphicContext::BindSparseImageLevels(VulkanImage& image, uint32_t first_level,
+                                            vk::Semaphore wait_semaphore, uint64_t wait_value) {
+ 	EXIT_IF(!image.sparse || image.image == nullptr);
+ 	auto&      state  = *image.sparse;
+ 	const auto levels = image.mip_levels;
+ 	const auto first  = std::min(first_level, levels - 1);
+ 	if (first >= state.first_bound) {
+-		return;
++		return true;
++	}
++	if (state.bind_failed) {
++		return false;
+ 	}
+ 	// New levels: [first, end). Levels from tail_first on live in the mip tail, bound as a whole.
+ 	const auto end        = std::min(state.first_bound, levels);
+@@ -603,19 +671,72 @@ void GraphicContext::BindSparseImageLevels(VulkanImage& image, uint32_t first_le
+ 	bytes += tail_bytes;
+ 	if (bytes == 0) {
+ 		state.first_bound = first;
+-		return;
++		return true;
+ 	}
+ 	VkMemoryRequirements requirements {};
+ 	requirements.size           = bytes;
+ 	requirements.alignment      = state.block_size;
+ 	requirements.memoryTypeBits = state.memory_type_bits;
+ 	VmaAllocationCreateInfo create {};
+-	create.requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
++	// Like device buffers, try reported heap budgets before allowing OS paging.
++	if (CanReportMemoryUsage() && ImageSystemMemoryFallbackEnabled()) {
++		create.flags = VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT;
++	}
++	if (InVramImageCooldown(bytes)) {
++		create.requiredFlags  = 0;
++		create.preferredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
++	} else {
++		create.requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
++	}
+ 	VmaAllocation     allocation = nullptr;
+ 	VmaAllocationInfo info {};
+-	RequireVulkanSuccess(static_cast<vk::Result>(
+-	                         vmaAllocateMemory(allocator, &requirements, &create, &allocation, &info)),
+-	                     "allocate sparse image memory");
++	auto allocate = [&] {
++		if (create.requiredFlags != 0 && DebugFailSparseAllocation()) {
++			return vk::Result::eErrorOutOfDeviceMemory;
++		}
++		return static_cast<vk::Result>(vmaAllocateMemory(allocator, &requirements, &create, &allocation, &info));
++	};
++	auto result = allocate();
++	if (result != vk::Result::eSuccess) {
++		// Out of video memory (#107: "allocate sparse image memory failed: ErrorOutOfDeviceMemory"
++		// ended the game). Same policy as CreateImage: drop retained images and retry, then accept
++		// any memory type the image allows (system memory: slower to sample, but the game goes on).
++		ReleaseRetainedMemory();
++		result = allocate();
++		if (result != vk::Result::eSuccess && relieve_memory_pressure) {
++			if (relieve_memory_pressure(std::max<uint64_t>(64ull * 1024ull * 1024ull, bytes)) != 0) {
++				result = allocate();
++			}
++		}
++		if (result != vk::Result::eSuccess && create.flags != 0 &&
++		    create.requiredFlags == VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) {
++			// Soft budget estimates (VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT) should not spill
++			// textures to host RAM while physical DEVICE_LOCAL VRAM is still available.
++			create.flags = 0;
++			result       = allocate();
++		}
++		if (result != vk::Result::eSuccess && ImageSystemMemoryFallbackEnabled()) {
++			RecordVramImageCooldown(bytes);
++			create.flags          = 0;
++			create.requiredFlags  = 0;
++			create.preferredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
++			result                = allocate();
++		}
++		static std::atomic<uint32_t> reported {0};
++		if (reported.fetch_add(1, std::memory_order_relaxed) < 8) {
++			std::fprintf(stderr,
++			             "Vulkan: video memory full, %s: %ux%u levels %u-%u, %llu bytes (%s; KYTY_IMAGE_SYSMEM_FALLBACK)\n",
++			             result == vk::Result::eSuccess ? "sparse image levels are in system memory"
++			                                            : "sparse image levels stay unbound",
++			             image.extent.width, image.extent.height, first, end - 1,
++			             static_cast<unsigned long long>(bytes), vk::to_string(result).c_str());
++			LogMemoryBudget();
++		}
++		if (result != vk::Result::eSuccess) {
++			state.bind_failed = true;
++			return false;
++		}
++	}
+ 	EXIT_IF(info.offset % state.block_size != 0);
+ 	uint64_t offset = info.offset;
+ 	for (uint32_t level = first; level < std::min(end, tail_first); ++level) {
+@@ -684,6 +805,7 @@ void GraphicContext::BindSparseImageLevels(VulkanImage& image, uint32_t first_le
+ 	state.first_bound = first;
+ 	state.tail_bound |= need_tail;
+ 	VramStats::Note(VramStats::Kind::Image, true, static_cast<int64_t>(bytes));
++	return true;
+ }
+ 
+ void GraphicContext::ClearRetiredImages() {
+@@ -852,11 +974,13 @@ void GraphicContext::ReportVramStats() {
+ 		pool_bytes = m_retired_image_bytes;
+ 		pool_count = m_retired_images.size();
+ 	}
++	uint64_t pool_usage = 0;
++	const auto pool_budget = GetTotalMemoryBudget(&pool_usage);
+ 	VramStats::Line("native image pool: %.1f MiB in %zu images (limit %.1f MiB / %zu, %s); "
+ 	                "device usage %.1f of budget %.1f MiB (GetTotalMemoryBudget)",
+-	                ToMiB(pool_bytes), pool_count, ToMiB(RetiredImageByteLimit(*this)),
++	                ToMiB(pool_bytes), pool_count, ToMiB(RetiredImageByteLimit(pool_budget)),
+ 	                RetiredImageCountLimit(), NativeImagePoolEnabled() ? "on" : "off",
+-	                ToMiB(GetDeviceMemoryUsage()), ToMiB(GetTotalMemoryBudget()));
++	                ToMiB(pool_usage), ToMiB(pool_budget));
+ 	// The driver's local memory (outside VMA) follows the largest per-invocation footprint.
+ 	const auto function_storage = VramStats::FunctionStorageMax();
+ 	VramStats::Line("Function-storage arrays: largest per invocation %llu bytes declared, %llu bytes given to "
+@@ -905,7 +1029,10 @@ uint32_t GraphicContext::GetHeapUsage(std::span<HeapUsage, VK_MAX_MEMORY_HEAPS>
+ 	return count;
+ }
+ 
+-uint64_t GraphicContext::GetTotalMemoryBudget() const {
++uint64_t GraphicContext::GetTotalMemoryBudget(uint64_t* usage_out) const {
++	if (usage_out != nullptr) {
++		*usage_out = 0;
++	}
+ 	if (allocator == nullptr) {
+ 		return 0;
+ 	}
+@@ -928,11 +1055,14 @@ uint64_t GraphicContext::GetTotalMemoryBudget() const {
+ 			usage += CanReportMemoryUsage() ? budgets[heap].usage : 0;
+ 		}
+ 	}
++	if (usage_out != nullptr) {
++		*usage_out = usage;
++	}
+ 	if (const auto cap = BudgetCapBytes(); cap != 0) {
+ 		budget = std::min(budget, cap);
+ 	}
+ 	if (discrete) {
+-		return budget - std::min<uint64_t>(budget / 8, 1024ull * 1024 * 1024);
++		return budget - VramBudget::DiscreteReserveBytes(budget);
+ 	}
+ 	constexpr uint64_t system_reserve = 8ull * 1024 * 1024 * 1024;
+ 	const auto         available      = budget > usage ? budget - usage : uint64_t {0};
+@@ -969,7 +1099,15 @@ bool GraphicContext::CreateImage(const vk::ImageCreateInfo& image_info, VulkanIm
+ 	if (image.image == nullptr) {
+ 		VmaAllocationCreateInfo alloc_info {};
+ 		alloc_info.requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
++		// Avoid growing an already over-budget VRAM heap before cache relief has a chance.
++		// VMA can still reuse existing suballocations without growing a heap.
++		if (CanReportMemoryUsage() && ImageSystemMemoryFallbackEnabled()) {
++			alloc_info.flags = VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT;
++		}
+ 		auto allocate = [&] {
++			if (alloc_info.requiredFlags != 0 && DebugFailImageAllocation()) {
++				return vk::Result::eErrorOutOfDeviceMemory;
++			}
+ 			Profiler::ScopedFrameWait timing(Profiler::FrameWait::NativeImageCreate);
+ 			vk::Image::CType native_image = VK_NULL_HANDLE;
+ 			VmaAllocation allocation = nullptr;
+@@ -982,8 +1120,24 @@ bool GraphicContext::CreateImage(const vk::ImageCreateInfo& image_info, VulkanIm
+ 			}
+ 			return result;
+ 		};
++		// Every memory failure gets the retries, not only eErrorOutOfDeviceMemory: an AMD 8 GB card
++		// ended at "failed to create image" without the out-of-video-memory message (#6), so the
++		// driver reported the full heap another way.
++		const auto memory_failure = [](vk::Result r) {
++			return r == vk::Result::eErrorOutOfDeviceMemory || r == vk::Result::eErrorOutOfHostMemory ||
++			       r == vk::Result::eErrorFragmentedPool || r == vk::Result::eErrorFragmentation;
++		};
++		const uint64_t est_image_bytes =
++		    static_cast<uint64_t>(image_info.extent.width) * image_info.extent.height *
++		    std::max<uint32_t>(1u, image_info.extent.depth) *
++		    std::max<uint32_t>(1u, image_info.arrayLayers) * 4ull;
++		if (alloc_info.requiredFlags == VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT &&
++		    InVramImageCooldown(est_image_bytes)) {
++			alloc_info.requiredFlags  = 0;
++			alloc_info.preferredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
++		}
+ 		auto result = allocate();
+-		if (result == vk::Result::eErrorOutOfDeviceMemory && NativeImagePoolEnabled()) {
++		if (memory_failure(result) && NativeImagePoolEnabled()) {
+ 			// Retained objects are optional. Release them before one allocation retry.
+ 			ClearRetiredImages();
+ 			FlushImageGraveyard(); // KYTY_IMAGE_DESTROY_WORKER
+@@ -992,13 +1146,45 @@ bool GraphicContext::CreateImage(const vk::ImageCreateInfo& image_info, VulkanIm
+ 			FlushImageGraveyard();
+ 			result = allocate();
+ 		}
+-		if (result == vk::Result::eErrorOutOfDeviceMemory && ImageSystemMemoryFallbackEnabled()) {
++		if (memory_failure(result) && relieve_memory_pressure) {
++			const uint64_t approx_bytes = std::max<uint64_t>(64ull * 1024ull * 1024ull, est_image_bytes);
++			if (relieve_memory_pressure(approx_bytes) != 0) {
++				result = allocate();
++			}
++		}
++		if (memory_failure(result) && alloc_info.flags != 0 &&
++		    alloc_info.requiredFlags == VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) {
++			// Soft budget estimates (VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT) should not spill
++			// textures to host RAM while physical DEVICE_LOCAL VRAM is still available.
++			alloc_info.flags = 0;
++			result           = allocate();
++		}
++		if (memory_failure(result) && ImageSystemMemoryFallbackEnabled()) {
+ 			// From chenxiao07/KytyPS5 86910c0d2: out of video memory, the image goes to any memory
+ 			// type the driver allows for it (NVIDIA: system memory for optimal images). Slower to
+ 			// sample, but the game goes on instead of ending at "failed to create image".
++			RecordVramImageCooldown(est_image_bytes);
++			alloc_info.flags          = 0;
+ 			alloc_info.requiredFlags  = 0;
+ 			alloc_info.preferredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+ 			result                    = allocate();
++			if (memory_failure(result)) {
++				// Second fallback (#114): drop the device-local preference completely so VMA
++				// allocates directly in host-visible system memory instead of failing OOM.
++				alloc_info.preferredFlags = 0;
++				result                    = allocate();
++			}
++			if (memory_failure(result) && alloc_info.flags != 0) {
++				// Budget estimates are not hard allocation limits. Keep the pre-existing
++				// unrestricted recovery as a last resort, including on unified-memory GPUs.
++				alloc_info.flags = 0;
++				alloc_info.preferredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
++				result = allocate();
++				if (memory_failure(result)) {
++					alloc_info.preferredFlags = 0;
++					result = allocate();
++				}
++			}
+ 			static std::atomic<uint32_t> reported {0};
+ 			if (reported.fetch_add(1, std::memory_order_relaxed) < 8) {
+ 				std::fprintf(stderr, "Vulkan: video memory full, %s: %ux%ux%u format=%d layers=%u levels=%u "
+@@ -1012,6 +1198,10 @@ bool GraphicContext::CreateImage(const vk::ImageCreateInfo& image_info, VulkanIm
+ 			}
+ 		}
+ 		if (result != vk::Result::eSuccess) {
++			std::fprintf(stderr, "Vulkan: image creation failed with %s: %ux%ux%u format=%d layers=%u levels=%u\n",
++			             vk::to_string(result).c_str(), image_info.extent.width, image_info.extent.height,
++			             image_info.extent.depth, static_cast<int>(image_info.format),
++			             image_info.arrayLayers, image_info.mipLevels);
+ 			LogMemoryBudget();
+ 			return false;
+ 		}
+@@ -1091,27 +1281,32 @@ void GraphicContext::DeleteImage(VulkanImage& image) {
+ 	}
+ 	bool retained = false;
+ 	if (image.pool_eligible && NativeImagePoolEnabled()) {
+-		const bool pressure = PoolPressure(*this);
++		uint64_t planning_budget = 0;
++		const bool pressure = PoolPressure(*this, &planning_budget);
+ 		if (pressure) {
+ 			ClearRetiredImages();
+ 		} else {
+ 			VmaAllocationInfo allocation_info {};
+ 			vmaGetAllocationInfo(allocator, image.allocation, &allocation_info);
+ 			const auto bytes       = static_cast<uint64_t>(allocation_info.size);
+-			const auto byte_limit  = RetiredImageByteLimit(*this);
++			const auto byte_limit  = RetiredImageByteLimit(planning_budget);
+ 			const auto count_limit = RetiredImageCountLimit();
+-			if (bytes <= byte_limit && count_limit != 0) {
+-				std::scoped_lock lock(m_retired_image_mutex);
+-				while (!m_retired_images.empty() &&
+-				       (m_retired_images.size() >= count_limit ||
+-				        bytes > byte_limit - m_retired_image_bytes)) {
+-					const auto oldest = m_retired_images.front();
+-					DestroyNativeImage(allocator, oldest.image, oldest.allocation);
+-					m_retired_image_bytes -= oldest.bytes;
+-					Profiler::CountFrameEvent(Profiler::FrameEvent::NativeImagePoolRemovedBytes,
+-					                          oldest.bytes);
+-					m_retired_images.erase(m_retired_images.begin());
+-				}
++			const bool keep        = bytes <= byte_limit && count_limit != 0;
++			std::scoped_lock lock(m_retired_image_mutex);
++			// Trim an already oversized pool even when this image is too large to keep.
++			// Check the existing byte count before subtracting to avoid unsigned underflow.
++			while (!m_retired_images.empty() &&
++			       (m_retired_image_bytes > byte_limit ||
++			        (keep && (m_retired_images.size() >= count_limit ||
++			                  bytes > byte_limit - m_retired_image_bytes)))) {
++				const auto oldest = m_retired_images.front();
++				DestroyNativeImage(allocator, oldest.image, oldest.allocation);
++				m_retired_image_bytes -= oldest.bytes;
++				Profiler::CountFrameEvent(Profiler::FrameEvent::NativeImagePoolRemovedBytes,
++				                          oldest.bytes);
++				m_retired_images.erase(m_retired_images.begin());
++			}
++			if (keep) {
+ 				m_retired_images.push_back({image.pool_create_info, image.image, image.allocation, bytes,
+ 				                            std::chrono::steady_clock::now()});
+ 				m_retired_image_bytes += bytes;
+diff --git a/src/graphics/host_gpu/vramBudget.h b/src/graphics/host_gpu/vramBudget.h
+index 497526546eb2ccc24771ee3904de24ba10bfd296..7d13488788ae1e87f7a377c8bac8634920b0a711 100644
+--- a/src/graphics/host_gpu/vramBudget.h
++++ b/src/graphics/host_gpu/vramBudget.h
+@@ -63,6 +63,58 @@ struct ImagePlan {
+ 	return {true, usage >= Critical(budget) ? std::max<uint64_t>(age / 4, 4) : age, usage - trigger};
+ }
+ 
++// Deferred destruction remains in reported usage. Avoid a second eviction for those bytes.
++// Critical pressure still uses actual usage, since destruction may not have completed.
++[[nodiscard]] constexpr ImagePlan PlanImagesWithRetirements(uint64_t budget, uint64_t usage,
++    uint64_t age_frames, uint64_t pending_bytes) noexcept {
++	if (usage < Critical(budget)) {
++		usage -= std::min(usage, pending_bytes);
++	}
++	return PlanImages(budget, usage, age_frames);
++}
++
++// Discrete GPUs: an eighth of the driver budget, at most 1 GiB, stays free of the planning budget.
++[[nodiscard]] constexpr uint64_t DiscreteReserveBytes(uint64_t raw_budget) noexcept {
++	return std::min<uint64_t>(raw_budget / 8, 1024ull * 1024 * 1024);
++}
++
++[[nodiscard]] constexpr uint64_t RetiredImagePoolLimitBytes(uint64_t configured_bytes,
++                                                            uint64_t planning_budget) noexcept {
++	return planning_budget == 0 ? configured_bytes : std::min(configured_bytes, planning_budget / 8);
++}
++
++// Recovery order for Buffer::Buffer allocation failures (streamBuffer.cpp):
++// - Legacy (retry_device_local_first=false): ReleaseRetained -> EvictImages -> OverBudgetDeviceLocal -> Sysmem.
++// - KYTY_BUFFER_RETRY_DEVICE_LOCAL=1 (true): ReleaseRetained -> OverBudgetDeviceLocal -> EvictImages -> Sysmem,
++//   avoiding destructive GPU-modified texture eviction when physical VRAM still fits the buffer.
++enum class BufferRecoveryAction : uint8_t {
++	ReleaseRetained       = 0,
++	EvictImages           = 1,
++	OverBudgetDeviceLocal = 2,
++	SystemMemoryFallback  = 3,
++};
++
++struct BufferRecoveryPlan {
++	BufferRecoveryAction steps[4];
++};
++
++[[nodiscard]] constexpr BufferRecoveryPlan PlanBufferRecovery(bool retry_device_local_first) noexcept {
++	if (retry_device_local_first) {
++		return {{
++		    BufferRecoveryAction::ReleaseRetained,
++		    BufferRecoveryAction::OverBudgetDeviceLocal,
++		    BufferRecoveryAction::EvictImages,
++		    BufferRecoveryAction::SystemMemoryFallback,
++		}};
++	}
++	return {{
++	    BufferRecoveryAction::ReleaseRetained,
++	    BufferRecoveryAction::EvictImages,
++	    BufferRecoveryAction::OverBudgetDeviceLocal,
++	    BufferRecoveryAction::SystemMemoryFallback,
++	}};
++}
++
+ } // namespace Libs::Graphics::VramBudget
+ 
+ #endif /* EMULATOR_SRC_GRAPHICS_HOST_GPU_VRAMBUDGET_H_ */
+diff --git a/tests/VramBudgetTests.cpp b/tests/VramBudgetTests.cpp
+index ffa688c7b1602bc53cccaa09ab38e1ff4dc5a819..ffc6e3d9633783c0a0be21ae9b5e275b046a63d9 100644
+--- a/tests/VramBudgetTests.cpp
++++ b/tests/VramBudgetTests.cpp
+@@ -54,11 +54,44 @@ void TestPlans() {
+ 	Expect(!PlanImages(0, 5 * GiB, 0).retire, "no budget: no retirement");
+ }
+ 
++void TestPendingRetirements() {
++	constexpr uint64_t budget = 8 * GiB;
++	constexpr uint64_t usage = 7 * GiB;
++	Expect(!PlanImagesWithRetirements(budget, usage, 0, GiB).retire,
++	       "pending retirement already reaches the ordinary trigger");
++	const auto partial = PlanImagesWithRetirements(budget, usage, 0, 512 * MiB);
++	Expect(partial.retire && partial.bytes == 512 * MiB, "retire only remaining excess");
++	Expect(!PlanImagesWithRetirements(budget, usage, 0, 9 * GiB).retire,
++	       "pending bytes cannot underflow usage");
++	const auto critical = PlanImagesWithRetirements(budget, Critical(budget), 0, 2 * GiB);
++	Expect(critical.retire && critical.bytes == Critical(budget) - ImageTrigger(budget),
++	       "critical pressure still uses actual driver usage");
++	Expect(!PlanImagesWithRetirements(0, usage, 0, 0).retire, "no reported budget");
++}
++
++void TestBufferRecoveryOrder() {
++	const auto legacy = PlanBufferRecovery(false);
++	Expect(legacy.steps[0] == BufferRecoveryAction::ReleaseRetained &&
++	           legacy.steps[1] == BufferRecoveryAction::EvictImages &&
++	           legacy.steps[2] == BufferRecoveryAction::OverBudgetDeviceLocal &&
++	           legacy.steps[3] == BufferRecoveryAction::SystemMemoryFallback,
++	       "legacy buffer recovery preserves original order");
++
++	const auto retry = PlanBufferRecovery(true);
++	Expect(retry.steps[0] == BufferRecoveryAction::ReleaseRetained &&
++	           retry.steps[1] == BufferRecoveryAction::OverBudgetDeviceLocal &&
++	           retry.steps[2] == BufferRecoveryAction::EvictImages &&
++	           retry.steps[3] == BufferRecoveryAction::SystemMemoryFallback,
++	       "KYTY_BUFFER_RETRY_DEVICE_LOCAL tries over-budget device-local before image eviction");
++}
++
+ } // namespace
+ 
+ int main() {
+ 	TestMarks();
+ 	TestPlans();
++	TestPendingRetirements();
++	TestBufferRecoveryOrder();
+ 	if (g_failures != 0) {
+ 		std::printf("%d failure(s)\n", g_failures);
+ 		return 1;

@@ -1,0 +1,129 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: AstroHybrid-contributors <noreply@localhost>
+Date: Tue, 22 Dec 2026 12:00:00 +0000
+Subject: [PATCH] build: targets and tests of the port
+
+---
+ 3rdparty/CMakeLists.txt |  7 ++++---
+ CMakeLists.txt          | 37 ++++++++++++++++++++++++++++---------
+ 2 files changed, 32 insertions(+), 12 deletions(-)
+
+diff --git a/3rdparty/CMakeLists.txt b/3rdparty/CMakeLists.txt
+index 817558207128d0145a25b8b70b16195881d36174..1b68367e05a51769b4594db76da329d3685dc848 100644
+--- a/3rdparty/CMakeLists.txt
++++ b/3rdparty/CMakeLists.txt
+@@ -107,9 +107,10 @@ FetchContent_Declare(
+ 	GIT_REPOSITORY https://github.com/Exzap/ZArchive.git
+ 	GIT_TAG d2c717730092c7bf8cbb033b12fd4001b7c4d932
+ 	GIT_SHALLOW FALSE
+-	# Fetched and patched once: a later configure would apply the patch again, and fail on it.
+-	UPDATE_DISCONNECTED TRUE
+-	PATCH_COMMAND "${GIT_EXECUTABLE}" apply --ignore-whitespace
++	# Older CMake reruns the patch step on reconfigure: skip the no-op update, and patch clean sources.
++	UPDATE_COMMAND ""
++	PATCH_COMMAND "${GIT_EXECUTABLE}" checkout -- .
++		COMMAND "${GIT_EXECUTABLE}" apply --ignore-whitespace
+ 		"${CMAKE_CURRENT_SOURCE_DIR}/patches/zarchive-reader.patch"
+ 	SOURCE_SUBDIR kyty-library-only
+ )
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 1752953b9938416d4db8756bc56c47b7449b8c52..d6cecba61fbff178989864892099a86e0e29ca02 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1045,6 +1045,9 @@ add_executable(device_compat_tests EXCLUDE_FROM_ALL "${KYTY_TESTS_DIR}/DeviceCom
+ target_link_libraries(device_compat_tests Vulkan::Headers)
+ target_include_directories(device_compat_tests PRIVATE ${inc_headers})
+ 
++add_executable(swapchain_acquire_tests EXCLUDE_FROM_ALL "${KYTY_TESTS_DIR}/SwapchainAcquireTests.cpp")
++target_link_libraries(swapchain_acquire_tests PRIVATE Vulkan::Headers)
++target_include_directories(swapchain_acquire_tests PRIVATE "${KYTY_SOURCE_DIR}")
+ add_executable(common_tests EXCLUDE_FROM_ALL "${KYTY_TESTS_DIR}/CommonTests.cpp")
+ target_link_libraries(common_tests common kyty_test_gtest)
+ 
+@@ -1205,10 +1208,6 @@ add_executable(controller_settings_tests EXCLUDE_FROM_ALL
+ target_link_libraries(controller_settings_tests common fmt::fmt SDL3::SDL3-static)
+ target_include_directories(controller_settings_tests PRIVATE ${inc_headers})
+ 
+-add_executable(host_input_tests EXCLUDE_FROM_ALL "${KYTY_TESTS_DIR}/HostInputTests.cpp")
+-target_link_libraries(host_input_tests common fmt::fmt SDL3::SDL3-static)
+-target_include_directories(host_input_tests PRIVATE ${inc_headers})
+-
+ add_executable(save_data_memory_tests EXCLUDE_FROM_ALL
+ 	"${KYTY_TESTS_DIR}/SaveDataMemoryTests.cpp"
+ )
+@@ -1328,8 +1327,17 @@ add_executable(clear_register_decode_tests EXCLUDE_FROM_ALL "${KYTY_TESTS_DIR}/C
+ target_link_libraries(clear_register_decode_tests common fmt::fmt Vulkan::Headers)
+ target_include_directories(clear_register_decode_tests PRIVATE ${inc_headers})
+ 
+-add_executable(host_input_pulse_tests EXCLUDE_FROM_ALL "${KYTY_TESTS_DIR}/HostInputPulseTests.cpp")
+-target_include_directories(host_input_pulse_tests PRIVATE "${KYTY_SOURCE_DIR}")
++if(WIN32)
++    add_library(prepare_exit_fixture SHARED EXCLUDE_FROM_ALL "${KYTY_TESTS_DIR}/PrepareExitFixture.cpp")
++    target_include_directories(prepare_exit_fixture PRIVATE "${KYTY_SOURCE_DIR}")
++    add_executable(prepare_exit_tests EXCLUDE_FROM_ALL "${KYTY_TESTS_DIR}/PrepareExitTests.cpp")
++    target_link_libraries(prepare_exit_tests PRIVATE prepare_exit_fixture)
++    if(BUILD_TESTING)
++        add_test(NAME prepare_exit COMMAND ${CMAKE_COMMAND}
++            "-DEXE=$<TARGET_FILE:prepare_exit_tests>" -P "${KYTY_TESTS_DIR}/CheckPrepareExit.cmake")
++        set_tests_properties(prepare_exit PROPERTIES TIMEOUT 15)
++    endif()
++endif()
+ 
+ add_executable(eop_timestamp_tests EXCLUDE_FROM_ALL
+ 	"${KYTY_TESTS_DIR}/EopTimestampTests.cpp"
+@@ -1633,7 +1641,6 @@ if(BUILD_TESTING)
+ 	add_test(NAME eop_timestamp COMMAND $<TARGET_FILE:eop_timestamp_tests>)
+ 	add_test(NAME guest_tsc COMMAND $<TARGET_FILE:guest_tsc_tests>)
+ 	add_test(NAME gpu_write_ranges COMMAND $<TARGET_FILE:gpu_write_ranges_tests>)
+-	add_test(NAME host_input_pulse COMMAND $<TARGET_FILE:host_input_pulse_tests>)
+ 	add_test(NAME repeat_trace COMMAND $<TARGET_FILE:repeat_trace_tests>)
+ 	add_test(NAME binding_path COMMAND $<TARGET_FILE:binding_path_tests>)
+ 	add_test(NAME cp_recorder COMMAND $<TARGET_FILE:cp_recorder_tests>)
+@@ -1647,6 +1654,7 @@ if(BUILD_TESTING)
+ 	         COMMAND $<TARGET_FILE:shader_recompiler_compute_tests> --image-pressure-retirement-only)
+ 	add_test(NAME present_box_downscale
+ 	         COMMAND $<TARGET_FILE:shader_recompiler_compute_tests> --present-box-downscale-only)
++	add_test(NAME swapchain_acquire COMMAND $<TARGET_FILE:swapchain_acquire_tests>)
+ 	add_test(NAME range_set COMMAND $<TARGET_FILE:range_set_tests>)
+ 	add_test(NAME image_gpu_keep_device
+ 	         COMMAND $<TARGET_FILE:shader_recompiler_compute_tests> --gpu-keep-only)
+@@ -1832,7 +1840,6 @@ if(BUILD_TESTING)
+ 	add_test(NAME controller_settings COMMAND $<TARGET_FILE:controller_settings_tests>)
+ 	add_test(NAME controller_settings_coalesce COMMAND $<TARGET_FILE:controller_settings_tests>)
+ 	set_tests_properties(controller_settings_coalesce PROPERTIES ENVIRONMENT "KYTY_PAD_STATE_COALESCE=1")
+-	add_test(NAME host_input COMMAND $<TARGET_FILE:host_input_tests>)
+ 	add_test(NAME save_data_memory COMMAND $<TARGET_FILE:save_data_memory_tests>)
+ 	add_test(NAME png_enc COMMAND $<TARGET_FILE:png_enc_tests>)
+ 	add_test(NAME jpeg_dec COMMAND $<TARGET_FILE:jpeg_dec_tests>)
+@@ -3020,6 +3027,7 @@ if(BUILD_TESTING)
+ 		pipeline_list_game_files_tests
+ 		vram_budget_tests
+ 		device_compat_tests
++		swapchain_acquire_tests
+ 		shader_precompile_tests
+ 		common_tests
+ 		shader_vertex_metadata_tests
+@@ -3047,7 +3055,6 @@ if(BUILD_TESTING)
+ 		ajm_resample_tests
+ 		pad_haptics_tests
+ 		controller_settings_tests
+-		host_input_tests
+ 		save_data_memory_tests
+ 		png_enc_tests
+ 		jpeg_dec_tests
+@@ -3232,3 +3239,15 @@ endif()
+ if(KYTY_CLANG_CL)
+ 	install(FILES "${KYTY_THIRD_PARTY_DIR}/winpthread/bin/libwinpthread-1.dll" DESTINATION .)
+ endif()
++
++if(WIN32 AND BUILD_TESTING)
++    add_dependencies(kyty_tests prepare_exit_tests)
++endif()
++
++if(BUILD_TESTING)
++  add_test(NAME guest_backing_commit_policy COMMAND virtual_memory_allocation_tests --backing-commit-policy-only)
++  add_test(NAME guest_backing_lazy_policy COMMAND virtual_memory_allocation_tests --backing-commit-policy-only)
++  set_tests_properties(guest_backing_lazy_policy PROPERTIES ENVIRONMENT "KYTY_GUEST_BACKING_LAZY_COMMIT=1")
++  add_test(NAME guest_backing_eager_policy COMMAND virtual_memory_allocation_tests --backing-commit-policy-only)
++  set_tests_properties(guest_backing_eager_policy PROPERTIES ENVIRONMENT "KYTY_GUEST_BACKING_LAZY_COMMIT=0")
++endif()

@@ -38,10 +38,8 @@ namespace AstroHybrid.App.Services
 
         public static string ListPath(string runHybrid) => Path.Combine(runHybrid, "PipelineLists", "PPSA21567.kyplst");
 
-        // A pipeline list recorded with this port's own Kyty build (Tools\hybrid\record_pipeline_list.ps1). The shipped
-        // list was recorded by players on upstream Kyty int22: its shaders and compute pipelines are rebuilt here, but its
-        // graphics pipelines never match the ones this build creates (another revision describes their state
-        // differently), so on their own they leave every level's graphics pipelines to compile during play.
+        // A list recorded with this port's int21 build (Tools\hybrid\record_pipeline_list.ps1). Kyty int22 describes
+        // pipelines differently, so it takes only the shaders from this list. The shipped list supplies the pipelines.
         public const string HybridListFile = "PPSA21567.hybrid.kyplst";
 
         public static string HybridListPath(string runHybrid) => Path.Combine(runHybrid, "PipelineLists", HybridListFile);

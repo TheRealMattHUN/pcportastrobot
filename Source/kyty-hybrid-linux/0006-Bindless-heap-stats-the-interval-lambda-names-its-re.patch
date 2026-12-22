@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jetsku <59046009+Jetsku@users.noreply.github.com>
+Date: Wed, 18 Nov 2026 10:05:36 +0200
+Subject: [PATCH] Bindless heap stats: the interval lambda names its return
+ type
+
+Its two returns were unsigned long long and uint64_t, which are different
+types outside Windows, so the Linux build refused the lambda.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ src/graphics/host_gpu/renderer/pipeline/descriptors.cpp | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/graphics/host_gpu/renderer/pipeline/descriptors.cpp b/src/graphics/host_gpu/renderer/pipeline/descriptors.cpp
+index 59722fb5a8f09085f977d0d81d56c8f6b048c2b8..a1d4acf7a318259c81651d4a0e5d67402e20a698 100644
+--- a/src/graphics/host_gpu/renderer/pipeline/descriptors.cpp
++++ b/src/graphics/host_gpu/renderer/pipeline/descriptors.cpp
+@@ -2810,7 +2810,7 @@ uint64_t BindlessMipChainBytes(const ShaderTextureResource& descriptor, uint32_t
+ // resource), and the entries enabling mip statistics; then the write watch's totals.
+ void LogBindlessHeapStats(BindlessTable& table, uint64_t frame) {
+ 	// KYTY_BINDLESS_HEAP_STATS=<n>: every n frames (1 or a non-number: 300).
+-	static const uint64_t interval = [] {
++	static const uint64_t interval = []() -> uint64_t {
+ 		const char* value = std::getenv("KYTY_BINDLESS_HEAP_STATS");
+ 		if (value == nullptr) return uint64_t {0};
+ 		const auto n = std::strtoull(value, nullptr, 10);

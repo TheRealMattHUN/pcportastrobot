@@ -1,0 +1,502 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: AstroHybrid-contributors <noreply@localhost>
+Date: Tue, 22 Dec 2026 12:00:00 +0000
+Subject: [PATCH] fix(renderer): guards and Astro Bot tuning
+
+Drop draws with impossible sizes, keep shader caches without Kyty's loader, end shader preparation
+cleanly, skip a page lock when nothing changes, and avoid a shader construct RADV miscompiles.
+---
+ src/common/astroHybrid.h                      | 28 +++++++++++++++
+ src/common/cpuPlacement.cpp                   | 10 ++++--
+ src/common/threads.cpp                        |  7 ++++
+ src/common/threads.h                          |  2 ++
+ src/graphics/host_gpu/faultCost.cpp           |  7 ++++
+ src/graphics/host_gpu/pageManager.cpp         | 31 +++++++++++++++++
+ src/graphics/host_gpu/regionManager.h         |  9 +++++
+ .../host_gpu/renderer/drawPrep/drawPrep.cpp   |  2 ++
+ .../renderer/pipeline/pipelineCache.cpp       | 34 +++++++++++++++----
+ .../host_gpu/renderer/pipeline/prepareExit.h  | 25 ++++++++++++++
+ src/graphics/host_gpu/renderer/renderDraw.cpp | 20 +++++++++--
+ .../host_gpu/shaders/gpu_tiler_prt.comp       | 14 +++++---
+ .../host_gpu/shaders/gpu_tiler_prt_3d.comp    | 14 +++++---
+ tests/CheckPrepareExit.cmake                  | 17 ++++++++++
+ tests/PrepareExitFixture.cpp                  | 10 ++++++
+ tests/PrepareExitTests.cpp                    |  6 ++++
+ 16 files changed, 217 insertions(+), 19 deletions(-)
+ create mode 100644 src/common/astroHybrid.h
+ create mode 100644 src/graphics/host_gpu/renderer/pipeline/prepareExit.h
+ create mode 100644 tests/CheckPrepareExit.cmake
+ create mode 100644 tests/PrepareExitFixture.cpp
+ create mode 100644 tests/PrepareExitTests.cpp
+
+diff --git a/src/common/astroHybrid.h b/src/common/astroHybrid.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..1494e0c5998fb40d76e21a8647118eb37fcbd6ed
+--- /dev/null
++++ b/src/common/astroHybrid.h
+@@ -0,0 +1,28 @@
++#ifndef EMULATOR_SRC_COMMON_ASTROHYBRID_H_
++#define EMULATOR_SRC_COMMON_ASTROHYBRID_H_
++
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++
++// AstroHybrid experimental switches (startup, each default 0 = the original Kyty behaviour).
++//   ASTROHYBRID_OPT_1=1  PageManager::ApplySpan skips the region host_lock when the span is already
++//                        settled (pageManager.cpp).
++namespace AstroHybrid {
++
++[[nodiscard]] inline bool ReadSwitch(const char* name, const char* what) {
++	const auto* value = std::getenv(name);
++	const bool  on    = value != nullptr && std::strcmp(value, "1") == 0;
++	std::printf("AstroHybrid: %s=%d (%s)\n", name, on ? 1 : 0, what);
++	std::fflush(stdout);
++	return on;
++}
++
++[[nodiscard]] inline bool Opt1() {
++	static const bool on = ReadSwitch("ASTROHYBRID_OPT_1", "deferred unprotect skips host_lock when settled");
++	return on;
++}
++
++} // namespace AstroHybrid
++
++#endif // EMULATOR_SRC_COMMON_ASTROHYBRID_H_
+diff --git a/src/common/cpuPlacement.cpp b/src/common/cpuPlacement.cpp
+index 2f6ad0e0fbbafdec75d34a4d04e281ff835adfbe..24afec6dd83c4ee24696475742f701df33bb5fab 100644
+--- a/src/common/cpuPlacement.cpp
++++ b/src/common/cpuPlacement.cpp
+@@ -654,10 +654,16 @@ namespace {
+ 
+ // The process default CPU sets now (sorted CPU set ids; empty: none assigned).
+ std::vector<ULONG> ProcessDefaultCpuSets() {
++	// Resolve dynamically so older Windows builds and Wine/Proton without Kernel32 export do not abort at load (#48, #59).
++	using GetProcessDefaultCpuSetsFn = BOOL(WINAPI*)(HANDLE, PULONG, ULONG, PULONG);
++	static const auto fn = reinterpret_cast<GetProcessDefaultCpuSetsFn>(
++	    GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "GetProcessDefaultCpuSets"));
++	if (!fn) {
++		return {};
++	}
+ 	std::vector<ULONG> ids(256);
+ 	ULONG              count = 0;
+-	if (GetProcessDefaultCpuSets(GetCurrentProcess(), ids.data(), static_cast<ULONG>(ids.size()),
+-	                             &count) == 0) {
++	if (fn(GetCurrentProcess(), ids.data(), static_cast<ULONG>(ids.size()), &count) == 0) {
+ 		count = 0;
+ 	}
+ 	ids.resize(count);
+diff --git a/src/common/threads.cpp b/src/common/threads.cpp
+index 7bbc90087379eb8b9abc8073d2b0f703277a422a..7c61e6a127e97fc6a63185edc0eb14b14df9f536 100644
+--- a/src/common/threads.cpp
++++ b/src/common/threads.cpp
+@@ -199,6 +199,13 @@ void RaiseCurrentThreadPriority() {
+ #endif
+ }
+ 
++void RaiseDrawPrepThreadPriority() {
++#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
++	static const int level = PriorityLevelFromEnv("KYTY_DRAW_PREP_PRIORITY", 0);
++	RaiseCurrentThreadPriorityLevel(level);
++#endif
++}
++
+ int ServiceThreadPriorityLevel() {
+ 	static const int level = PriorityLevelFromEnv("KYTY_SERVICE_PRIORITY", 2);
+ 	return level;
+diff --git a/src/common/threads.h b/src/common/threads.h
+index ecd1d862eabbbb327f86f2dbca7ba5db65e79855..e007fb5e7d43d5218c4e6f2224a84a11b9b8869f 100644
+--- a/src/common/threads.h
++++ b/src/common/threads.h
+@@ -17,6 +17,8 @@ void InitializeThreads();
+ // 2 = highest. Also opts the thread out of Windows power throttling (EcoQoS). No-op elsewhere.
+ void RaiseCurrentThreadPriority();
+ 
++void RaiseDrawPrepThreadPriority();
++
+ // The same for the short-running service threads the command processor waits on: the video-out
+ // present thread, the Vulkan queue-submission worker and the command schedulers' priority
+ // (completion) threads. They block between bursts and never spin. At the guest threads' priority
+diff --git a/src/graphics/host_gpu/faultCost.cpp b/src/graphics/host_gpu/faultCost.cpp
+index 06102f5530bf9ffe1a14ef4c9f3d4dbc6e8e9220..6e75ed5f376cc1e93921b0b5a9b55764b5659b7a 100644
+--- a/src/graphics/host_gpu/faultCost.cpp
++++ b/src/graphics/host_gpu/faultCost.cpp
+@@ -1160,6 +1160,13 @@ void AdvanceFrame() noexcept {
+ 				std::printf("Kyty fault cost: write tracking is slow on this PC (tightening protection calls %.1f us "
+ 				            "each beyond their pages for %d periods in a row): level %d\n",
+ 				            fixed, SlowLevelTracker::PeriodsNeeded, level);
++#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
++				if (level >= 1) {
++					std::printf("Kyty fault cost: on Windows, even with Memory Integrity off, active VBS/Hyper-V "
++					            "(VirtualizationBasedSecurityStatus=2) adds hypervisor overhead to VirtualProtect; "
++					            "disabling the hypervisor (bcdedit /set hypervisorlaunchtype off) can restore full speed.\n");
++				}
++#endif
+ 				std::fflush(stdout);
+ 			}
+ 		}
+diff --git a/src/graphics/host_gpu/pageManager.cpp b/src/graphics/host_gpu/pageManager.cpp
+index 7a60bdb274e4d28438bc1f3b6391ce8df6100e02..41f309cf1bf8ba3ccea7ec1d0cd2c7da79825322 100644
+--- a/src/graphics/host_gpu/pageManager.cpp
++++ b/src/graphics/host_gpu/pageManager.cpp
+@@ -2,6 +2,7 @@
+ #include "common/staticOnce.h"
+ 
+ #include "common/alignment.h"
++#include "common/astroHybrid.h"
+ #include "common/liveSwitch.h"
+ #include "common/profiler.h"
+ #include "common/virtualMemory.h"
+@@ -625,7 +626,37 @@ struct PageManager::Impl {
+ 	// Brings the host protection of pages [first, last) to what their counts ask, calling the
+ 	// host only for the runs whose recorded protection differs (a run may bridge pages already at
+ 	// its level). Takes both locks itself. Returns the host calls made.
++	// ASTROHYBRID_OPT_1: is [first, last) already settled? Under `lock` only (never held across a host
++	// call): no page pending and every page's recorded protection is what its counts ask. `applied`
++	// is written only after the host call it records has returned (ProtectRun, ProtectRuns), so a
++	// settled span is on the host as recorded and ApplySpan would make no call; any racing change of
++	// the counts is applied by the thread making it, which holds host_lock and reads them afterwards.
++	// Lets a write fault whose pages another thread's fault already made writable return without
++	// queueing behind every in-flight VirtualProtect of the 4 MiB region (Sky Garden on a Ryzen 5 5500:
++	// ~147 us of a fault's ~180 us was that wait, at 0.57 host calls per fault).
++	bool SpanSettled(Region& region, size_t first, size_t last) noexcept {
++		SpinGuard counts(region.lock);
++		if (region.pending_count != 0) {
++			return false;
++		}
++		for (size_t page = first; page < last; page++) {
++			if (ToLevel(region.pages[page].Perms()) != region.applied[page]) {
++				return false;
++			}
++		}
++		return true;
++	}
++
+ 	uint32_t ApplySpan(Region& region, uint64_t base_addr, size_t first, size_t last) noexcept {
++		if (AstroHybrid::Opt1() && GetDeferMode() != DeferMode::Verify && SpanSettled(region, first, last)) {
++			static std::atomic<uint64_t> skipped {0};
++			const auto                   count = skipped.fetch_add(1, std::memory_order_relaxed) + 1;
++			if ((count & 0xfffu) == 0) {
++				std::printf("AstroHybrid OPT_1: %" PRIu64 " settled spans skipped host_lock\n", count);
++				std::fflush(stdout);
++			}
++			return 0;
++		}
+ 		SpinGuard host(region.host_lock, FaultCost::Split::HostLock);
+ 		RunList   runs;
+ 		uint32_t  calls = 0;
+diff --git a/src/graphics/host_gpu/regionManager.h b/src/graphics/host_gpu/regionManager.h
+index 5a396f62c2329149ddf00af2db9b9915d0596ea8..262f9e9ee282fc08e5fd4a4129317f10cd233e6b 100644
+--- a/src/graphics/host_gpu/regionManager.h
++++ b/src/graphics/host_gpu/regionManager.h
+@@ -48,6 +48,15 @@ public:
+ 		}
+ 		m_owner.store(thread, std::memory_order_relaxed);
+ 	}
++	// False, without waiting, when another thread holds the lock or this thread already does.
++	[[nodiscard]] bool try_lock() noexcept {
++		const auto thread = CurrentThread();
++		if (m_owner.load(std::memory_order_relaxed) == thread || !m_lock.try_lock()) {
++			return false;
++		}
++		m_owner.store(thread, std::memory_order_relaxed);
++		return true;
++	}
+ 	void unlock() noexcept {
+ 		if (m_owner.load(std::memory_order_relaxed) != CurrentThread()) {
+ 			EXIT("region tracking lock released by non-owner\n");
+diff --git a/src/graphics/host_gpu/renderer/drawPrep/drawPrep.cpp b/src/graphics/host_gpu/renderer/drawPrep/drawPrep.cpp
+index d4753133ea3c62f3657575e388c26c72a546e6ea..a525044cb3a86b8bdbea0d14193c2a462841fb97 100644
+--- a/src/graphics/host_gpu/renderer/drawPrep/drawPrep.cpp
++++ b/src/graphics/host_gpu/renderer/drawPrep/drawPrep.cpp
+@@ -10,6 +10,7 @@
+ #include "common/hangWatchdog.h"
+ #include "common/logging/log.h"
+ #include "common/profiler.h"
++#include "common/threads.h"
+ #include "common/helperPriority.h"
+ #include "common/spinGate.h"
+ #include "graphics/guest_gpu/command_processor/cpOps.h"
+@@ -1966,6 +1967,7 @@ struct Engine::Workers {
+ 		char name[32];
+ 		std::snprintf(name, sizeof(name), "DrawPrep#%u", index + 1u);
+ 		Profiler::SetThreadName(name);
++		Common::RaiseDrawPrepThreadPriority();
+ 		t_worker_thread = true;
+ 		uint32_t placement_count = 0; // placement samples (common/cpuPlacement.h), every 64th slot
+ 		t_worker_number = index + 1u;
+diff --git a/src/graphics/host_gpu/renderer/pipeline/pipelineCache.cpp b/src/graphics/host_gpu/renderer/pipeline/pipelineCache.cpp
+index 06173e4d0a7dee623e4a9e7086021afe7bbec7c8..9334f52e259bc9e0e8a084dc26d77048b84933a6 100644
+--- a/src/graphics/host_gpu/renderer/pipeline/pipelineCache.cpp
++++ b/src/graphics/host_gpu/renderer/pipeline/pipelineCache.cpp
+@@ -1,3 +1,4 @@
++#include "graphics/host_gpu/renderer/pipeline/prepareExit.h"
+ #include "graphics/host_gpu/renderer/pipeline/pipelineCache.h"
+ #include "common/staticOnce.h"
+ #include "graphics/host_gpu/renderer/pipeline/pixelRateVariant.h"
+@@ -229,12 +230,28 @@ std::string PipelineCacheTitleId() {
+ 	return title_id;
+ }
+ 
++// The hybrid renderer has no standalone loader metadata. This override identifies only
++// cache files; it does not imply that Kyty owns the title's filesystem or loader.
++std::string PipelineCacheFileTitleId() {
++	auto title_id = PipelineCacheTitleId();
++	if (!title_id.empty()) {
++		return title_id;
++	}
++	const auto* value = std::getenv("ASTROHYBRID_CACHE_TITLE_ID");
++	const std::string_view id = value != nullptr ? value : "";
++	if (id.size() != 9 || !id.starts_with("PPSA") ||
++	    !std::ranges::all_of(id.substr(4), [](char c) { return c >= '0' && c <= '9'; })) {
++		return {};
++	}
++	return std::string(id);
++}
++
+ // The stem of the cache files written under _PipelineCache. Under --rd, RenderDoc reports another
+ // Vulkan version (1.4.0) and wraps the device, so the program and driver caches are rejected and
+ // would be overwritten: a RenderDoc session keeps its own set ("<title>.renderdoc.*") and the
+ // normal play cache stays untouched.
+ static std::string PipelineCacheFileStem() {
+-	auto stem = PipelineCacheTitleId();
++	auto stem = PipelineCacheFileTitleId();
+ 	if (!stem.empty() && Config::RenderDocEnabled()) {
+ 		stem += ".renderdoc";
+ 	}
+@@ -252,7 +269,7 @@ static void SeedRenderDocCacheFile(const std::filesystem::path& path, const char
+ 	if (std::filesystem::exists(path, error)) {
+ 		return;
+ 	}
+-	const auto normal = path.parent_path() / (PipelineCacheTitleId() + suffix);
++	const auto normal = path.parent_path() / (PipelineCacheFileTitleId() + suffix);
+ 	if (!std::filesystem::exists(normal, error)) {
+ 		return;
+ 	}
+@@ -8233,7 +8250,7 @@ void PipelineCache::InitializePipelineList() {
+ 	const bool  unset   = setting == nullptr || *setting == '\0';
+ 	const bool  off     = !unset && std::strcmp(setting, "0") == 0;
+ 	if (off && !prepare) return;
+-	const auto title_id = PipelineCacheTitleId();
++	const auto title_id = PipelineCacheFileTitleId();
+ 	if (title_id.empty()) return;
+ 	const auto begin = CompileClockNs();
+ 	std::string game_version;
+@@ -8284,7 +8301,10 @@ void PipelineCache::InitializePipelineList() {
+ 		return;
+ 	}
+ 	// A game folder's file, or a member of a game archive (a .zar game: "<game>.zar!/eboot.bin").
+-	const auto executable = PipelineListExecutable();
++	auto executable = PipelineListExecutable();
++	if (executable.empty()) {
++		executable = std::filesystem::path("app0") / "eboot.bin";
++	}
+ 	PipelineListGameFile code_file(executable);
+ 	if (executable.empty() || !code_file.Ok()) {
+ 		PipelineCacheLog("Pipeline list: the game executable ({}) cannot be read: ignored",
+@@ -8405,7 +8425,7 @@ void PipelineCache::RunListPrepare() {
+ 	if (m_list == nullptr) {
+ 		PipelineCacheLog("Prepare shaders: no usable pipeline list (KYTY_PIPELINE_LIST); nothing to do");
+ 		std::fflush(nullptr);
+-		std::_Exit(2);
++		ExitPreparedProcess(2);
+ 	}
+ 	PipelineCacheLog("Prepare shaders: building the pipeline list's shaders and pipelines");
+ 	// About once a second, how far the replays are, as an event line (common/kytyEvents.h) for the
+@@ -8461,7 +8481,7 @@ void PipelineCache::RunListPrepare() {
+ 	                t.journal_skipped.load(), t.prewarm_built.load());
+ 	PipelineCacheLog("{}", KytyEvents::FormatEvent("prepare-done", counts));
+ 	std::fflush(nullptr);
+-	std::_Exit(0);
++	ExitPreparedProcess(0);
+ }
+ 
+ // KYTY_PIPELINE_STATS=1: the "Pipelines 10s" line (pipelineStats.h), from the process-wide compile
+@@ -8700,7 +8720,7 @@ PipelineCache::PipelineCache(GraphicContext& graphics)
+ 		                     : std::string());
+ 	}
+ 	if (EnvU64("KYTY_PIPELINE_STATS", 0) != 0) m_stats_reporter = std::make_unique<StatsReporter>(*this);
+-	if (EnvU64("KYTY_PIPELINE_LIST_PREPARE", 0) != 0 && !PipelineCacheTitleId().empty()) RunListPrepare();
++	if (EnvU64("KYTY_PIPELINE_LIST_PREPARE", 0) != 0 && !PipelineCacheFileTitleId().empty()) RunListPrepare();
+ }
+ 
+ PipelineCache::~PipelineCache() {
+diff --git a/src/graphics/host_gpu/renderer/pipeline/prepareExit.h b/src/graphics/host_gpu/renderer/pipeline/prepareExit.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..70a8530533e52fbbc6a559e91729c65e7374fd14
+--- /dev/null
++++ b/src/graphics/host_gpu/renderer/pipeline/prepareExit.h
+@@ -0,0 +1,25 @@
++#pragma once
++#include <cstdlib>
++#include <cstdio>
++#if defined(_WIN32)
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#ifndef WIN32_LEAN_AND_MEAN
++#define WIN32_LEAN_AND_MEAN
++#endif
++#include <windows.h>
++#endif
++
++namespace Libs::Graphics {
++// Preparation is an isolated process; its cache writers have already drained and closed.
++// MSVC _Exit still runs DLL detach callbacks, which destroy the bridge's joinable threads.
++// Preserve immediate-exit semantics and the caller's success/failure status on Windows.
++[[noreturn]] inline void ExitPreparedProcess(int code) {
++    std::fflush(nullptr);
++#if defined(_WIN32)
++    TerminateProcess(GetCurrentProcess(), static_cast<UINT>(code));
++#endif
++    std::_Exit(code);
++}
++}
+diff --git a/src/graphics/host_gpu/renderer/renderDraw.cpp b/src/graphics/host_gpu/renderer/renderDraw.cpp
+index 552420915b91d5baa888279904e02e4b1e4cb52c..9a9889fd8226c2c35b6aa600a9f26e3b187d30c3 100644
+--- a/src/graphics/host_gpu/renderer/renderDraw.cpp
++++ b/src/graphics/host_gpu/renderer/renderDraw.cpp
+@@ -5703,6 +5703,20 @@ static void LogDrawStateIfNeeded(const CommandBuffer& buffer, const DrawCallInfo
+ 	                  draw.index_count, index_addr);
+ }
+ 
++static bool IsAbsurdDraw(uint32_t count, uint32_t instance_count, const char* kind) {
++	constexpr uint64_t kMaxVertexInvocations = 1ull << 30;
++	const uint64_t     invocations           = static_cast<uint64_t>(count) * instance_count;
++	if (invocations < kMaxVertexInvocations) [[likely]] {
++		return false;
++	}
++	static std::atomic<uint32_t> logged {0};
++	if (logged.fetch_add(1, std::memory_order_relaxed) < 8) {
++		std::fprintf(stderr, "Kyty draw guard: dropped absurd %s (%u x %u = %llu invocations)\n",
++		             kind, count, instance_count, static_cast<unsigned long long>(invocations));
++	}
++	return true;
++}
++
+ // The draw command of a direct draw (DrawEncode::EmitDirectDraw), by primitive type.
+ static DrawEncode::DirectDraw MakeDirectDraw(const HW::UserConfig& ucfg, const DrawCallInfo& draw,
+                                             const DrawEmitInfo& emit) {
+@@ -9131,7 +9145,8 @@ void RenderExecutor::DrawIndex(uint64_t submit_id, CommandBuffer& buffer,
+ 	// KYTY_DRAW_RUN: only a draw that records through the eligible path seeds the next continuation.
+ 	BeginDrawRun();
+ 	CommitStats::StepMark(CommitStats::Step::BeginRun);
+-	if (args.index_count == 0 || args.instance_count == 0) {
++	if (args.index_count == 0 || args.instance_count == 0 ||
++	    IsAbsurdDraw(args.index_count, args.instance_count, "DrawIndex")) {
+ 		PassCensus::Drop('d', 0, "skipped: zero indices or instances");
+ 		return;
+ 	}
+@@ -9352,7 +9367,8 @@ void RenderExecutor::DrawAuto(uint64_t submit_id, CommandBuffer& buffer, const D
+ 	// KYTY_DRAW_RUN: only a draw that records through the eligible path seeds the next continuation.
+ 	BeginDrawRun();
+ 	CommitStats::StepMark(CommitStats::Step::BeginRun);
+-	if (args.vertex_count == 0 || args.instance_count == 0) {
++	if (args.vertex_count == 0 || args.instance_count == 0 ||
++	    IsAbsurdDraw(args.vertex_count, args.instance_count, "DrawIndexAuto")) {
+ 		PassCensus::Drop('d', 0, "skipped: zero vertices or instances");
+ 		return;
+ 	}
+diff --git a/src/graphics/host_gpu/shaders/gpu_tiler_prt.comp b/src/graphics/host_gpu/shaders/gpu_tiler_prt.comp
+index e34dc798287d535e640efc0339fe89d073475fd0..8abf2997903ca5ed9692f09d575daefc030ebc6b 100644
+--- a/src/graphics/host_gpu/shaders/gpu_tiler_prt.comp
++++ b/src/graphics/host_gpu/shaders/gpu_tiler_prt.comp
+@@ -8,11 +8,17 @@ uvec3 block_extent() {
+ 	uint width = ELEMENT_BYTES <= 2 ? 256u : (ELEMENT_BYTES <= 8 ? 128u : 64u);
+ 	return uvec3(width, BLOCK_BYTES / (width * ELEMENT_BYTES), 1u);
+ }
++// Early returns rather than a ternary chain: a specialization-constant select between uvec4
++// values is miscompiled by some drivers (observed on RADV, Mesa 26.2), see GpuTilerCpuParity.
++uvec4 prt_shifts() {
++	if (ELEMENT_BYTES == 1) return uvec4(7, 7, 6, 6);
++	if (ELEMENT_BYTES == 2) return uvec4(7, 6, 6, 5);
++	if (ELEMENT_BYTES == 4) return uvec4(6, 6, 5, 5);
++	if (ELEMENT_BYTES == 8) return uvec4(6, 5, 5, 4);
++	return uvec4(5, 5, 4, 4);
++}
+ uint block_offset(uvec3 p) {
+-	uvec4 s = ELEMENT_BYTES == 1 ? uvec4(7, 7, 6, 6) :
+-	          ELEMENT_BYTES == 2 ? uvec4(7, 6, 6, 5) :
+-	          ELEMENT_BYTES == 4 ? uvec4(6, 6, 5, 5) :
+-	          ELEMENT_BYTES == 8 ? uvec4(6, 5, 5, 4) : uvec4(5, 5, 4, 4);
++	uvec4 s = prt_shifts();
+ 	uint delta = (((p.x >> s.x) & 1u) << 8) ^ (((p.y >> s.y) & 1u) << 9) ^
+ 	             (((p.x >> s.z) & 1u) << 10) ^ (((p.y >> s.w) & 1u) << 11);
+ 	return standard64_offset(p.xy) ^ delta;
+diff --git a/src/graphics/host_gpu/shaders/gpu_tiler_prt_3d.comp b/src/graphics/host_gpu/shaders/gpu_tiler_prt_3d.comp
+index 6cb079de2b0eca6eda252643124bd3bd2f098d85..32f6f66ca5a17923efe29a7f8c333fc69b592a9c 100644
+--- a/src/graphics/host_gpu/shaders/gpu_tiler_prt_3d.comp
++++ b/src/graphics/host_gpu/shaders/gpu_tiler_prt_3d.comp
+@@ -5,11 +5,17 @@ layout(constant_id = 1) const uint TILE = 0u;
+ const uint BLOCK_BYTES = 65536u;
+ #include "gpu_tiler_standard64_3d.inc"
+ uvec3 block_extent() { return standard64_3d_extent(); }
++// Early returns rather than a ternary chain: a specialization-constant select between uvec4
++// values is miscompiled by some drivers (observed on RADV, Mesa 26.2), see GpuTilerCpuParity.
++uvec4 prt_3d_shifts() {
++	if (ELEMENT_BYTES == 1) return uvec4(4, 5, 4, 4);
++	if (ELEMENT_BYTES == 2) return uvec4(4, 4, 3, 4);
++	if (ELEMENT_BYTES == 4) return uvec4(4, 4, 3, 3);
++	if (ELEMENT_BYTES == 8) return uvec4(3, 4, 3, 3);
++	return uvec4(3, 3, 2, 3);
++}
+ uint block_offset(uvec3 p) {
+-	uvec4 s = ELEMENT_BYTES == 1 ? uvec4(4, 5, 4, 4) :
+-	          ELEMENT_BYTES == 2 ? uvec4(4, 4, 3, 4) :
+-	          ELEMENT_BYTES == 4 ? uvec4(4, 4, 3, 3) :
+-	          ELEMENT_BYTES == 8 ? uvec4(3, 4, 3, 3) : uvec4(3, 3, 2, 3);
++	uvec4 s = prt_3d_shifts();
+ 	uint delta = (((p.y >> s.x) & 1u) << 10) ^ (((p.x >> s.y) & 1u) << 10) ^
+ 	             (((p.x >> s.z) & 1u) << 11) ^ (((p.z >> s.w) & 1u) << 11);
+ 	return standard64_3d_offset(p) ^ delta;
+diff --git a/tests/CheckPrepareExit.cmake b/tests/CheckPrepareExit.cmake
+new file mode 100644
+index 0000000000000000000000000000000000000000..290759083cb5cff7395771e5de5d4514734f9cf1
+--- /dev/null
++++ b/tests/CheckPrepareExit.cmake
+@@ -0,0 +1,17 @@
++foreach(code 0 2)
++    set(marker "${CMAKE_CURRENT_BINARY_DIR}/prepare-exit-${code}.txt")
++    file(REMOVE "${marker}")
++    execute_process(COMMAND "${EXE}" "${code}" "${marker}" RESULT_VARIABLE result TIMEOUT 5)
++    if(NOT "${result}" STREQUAL "${code}")
++        message(FATAL_ERROR "Preparation exit ${code} became ${result} during DLL teardown")
++    endif()
++    if(code EQUAL 0)
++        file(READ "${marker}" saved)
++        if(NOT saved STREQUAL "cache saved\n")
++            message(FATAL_ERROR "Successful preparation did not finish its cache write")
++        endif()
++    elseif(EXISTS "${marker}")
++        message(FATAL_ERROR "Failed preparation created a success marker")
++    endif()
++    file(REMOVE "${marker}")
++endforeach()
+diff --git a/tests/PrepareExitFixture.cpp b/tests/PrepareExitFixture.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..53d0ed1d7528b1faaf4014074d52dac4c812ecfa
+--- /dev/null
++++ b/tests/PrepareExitFixture.cpp
+@@ -0,0 +1,10 @@
++#include "graphics/host_gpu/renderer/pipeline/prepareExit.h"
++#include <fstream>
++#include <thread>
++
++static std::thread worker;
++extern "C" __declspec(dllexport) void PrepareExitFixture(int code, const char* marker) {
++    worker = std::thread([] { Sleep(INFINITE); });
++    if (code == 0) { std::ofstream saved(marker); saved << "cache saved\n"; }
++    Libs::Graphics::ExitPreparedProcess(code);
++}
+diff --git a/tests/PrepareExitTests.cpp b/tests/PrepareExitTests.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..52081bfa6cc85aa325c0a2b1318ddb133d96c270
+--- /dev/null
++++ b/tests/PrepareExitTests.cpp
+@@ -0,0 +1,6 @@
++#include <cstdlib>
++extern "C" __declspec(dllimport) void PrepareExitFixture(int, const char*);
++int main(int argc, char** argv) {
++    if (argc != 3) return 99;
++    PrepareExitFixture(std::atoi(argv[1]), argv[2]);
++}
