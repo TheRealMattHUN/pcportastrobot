@@ -145,6 +145,9 @@ describes the file. With your own file the game keeps its PlayStation button pic
 The launcher also writes `Build/RunHybrid/prompts.bin`, with which the [button prompts](../README.md#button-prompts) show
 your keys. `--env ASTROHYBRID_PROMPTS 0` turns that off.
 
+If your desktop does not let the game capture the mouse, the camera stops when the cursor reaches the edge of the
+screen. You can bind keys for the camera in the launcher.
+
 ## Troubleshooting
 
 - `kyty_gpu.so ... cannot allocate memory in static TLS block`: libkernel loads
