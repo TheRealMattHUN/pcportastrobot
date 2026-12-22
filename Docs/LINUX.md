@@ -23,7 +23,7 @@ The test machine is a CachyOS/Arch desktop with an AMD Radeon RX 9070 XT
 Tools/linux/build.sh hybrid
 ```
 
-This applies the pinned AnyPS5 + Kyty patches, builds the patched AnyPS5 system
+This downloads the AnyPS5 and Kyty submodules, applies the patches, builds the patched AnyPS5 system
 libraries, builds `kyty_gpu.so`, relinks the title (if `Game/PPSA21567-app` is
 present) and lays out `Build/RunHybrid`.
 
@@ -50,17 +50,16 @@ target.
 ## Manual stages
 
 ```sh
-Tools/linux/prepare-anyps5.sh patched
+python3 Tools/prepare_sources.py
 Tools/linux/build-anyps5.sh Build/anyps5-hybrid
-Tools/linux/prepare-kyty.sh patched
 Tools/linux/build-kyty.sh
 Tools/linux/run.sh setup --game Game/PPSA21567-app
 Tools/linux/run.sh setup --hybrid --game Game/PPSA21567-app
 ```
 
-`prepare-anyps5.sh` applies `Source/anyps5/*.patch` and then
-`Source/anyps5-linux/*.patch`. `prepare-kyty.sh` applies
-`Source/kyty-hybrid/*.patch` and `Source/kyty-hybrid-linux/*.patch`.
+AnyPS5 and Kyty are git submodules. `prepare_sources.py` downloads them at the pinned
+commits and applies the patches from `Source/`, including the `-linux` folders.
+[Source/README.md](../Source/README.md) explains how to change or update them.
 
 ## Layout
 
@@ -72,8 +71,8 @@ Build/kyty-gpu/kyty_gpu.so    hybrid GPU shared library
 Build/elf-input/              unwrapped eboot and bundled modules
 Build/Run/                    base runtime (AstroBot, libs/, app0/)
 Build/RunHybrid/              hybrid runtime (Kyty graphics, patched kernel)
-Tools/AnyPS5/                 pinned AnyPS5 checkout (ignored)
-Tools/KytyPS5-jetsku/         pinned Kyty checkout (ignored)
+Tools/AnyPS5/                 AnyPS5 submodule
+Tools/KytyPS5-jetsku/         Kyty submodule
 Game/PPSA21567-app/           extracted dump (ignored)
 ```
 

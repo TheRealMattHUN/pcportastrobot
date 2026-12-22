@@ -40,7 +40,7 @@ RUN = ROOT / "Build" / "Run"
 HYBRID = ROOT / "Build" / "RunHybrid"
 BUILT = ROOT / "Build" / "anyps5" / "core" / "libs" / "libs"
 # The same folders and environment variables as build-kyty-pgo.cmd.
-KYTY_SRC = pathlib.Path(os.environ.get("KYTY_SRC") or r"C:\kyty-src19")
+KYTY_SRC = pathlib.Path(os.environ.get("KYTY_SRC") or ROOT / "Tools" / "KytyPS5-jetsku")
 # The PGO + ThinLTO build (Jetsku's int21 recipe) is about 4 fps faster in Sky Garden than the plain one;
 # ASTROHYBRID_KYTY_GPU=plain or a directory picks another build.
 KYTY_GPU_BUILDS = {"pgo": pathlib.Path(os.environ.get("KYTY_GPU") or ROOT / "Build" / "kyty-gpu-pgo"),

@@ -25,8 +25,8 @@ BUILD=${1:-"$ROOT/Build/kyty-clang"}
 CC=${CC:-clang}
 CXX=${CXX:-clang++}
 
-if [ ! -d "$SRC" ]; then
-  echo "Kyty is missing at $SRC; run Tools/linux/prepare-kyty.sh first" >&2
+if [ ! -f "$SRC/CMakeLists.txt" ]; then
+  echo "Kyty is missing at $SRC; run python3 Tools/prepare_sources.py kyty first" >&2
   exit 1
 fi
 

@@ -5,7 +5,6 @@
 /Game/
 /Analysis/elf/
 # Third-party checkouts and downloaded toolchains
-/Tools/AnyPS5/
 /Tools/shadPS4/
 /Tools/sharpemu/
 /Tools/winlibs/
@@ -20,7 +19,6 @@
 /Logs/**/*.log
 /Logs/rea_session.json
 /Build/elf-input/
-/Tools/KytyPS5-jetsku/
 /Tools/kyty-int21/
 /Tools/renderdoc/
 /Tools/xref_scan.exe

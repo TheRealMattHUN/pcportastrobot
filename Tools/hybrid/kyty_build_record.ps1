@@ -3,10 +3,11 @@
 # Callers define $SourceDir, $PatchDir, $TmpDir, $TmpObjects and $KytyCommit.
 
 $KytyPinnedTag = 'u59-windows-20261024-int21'
-$KytyPinnedCommit = '744705ee1df4b0acb1af382ff5c32ca4a20aa5f7'
 $KytyBuildRecordName = '.astrobot-kyty.json'
 $KytyBuildBeginName = '.kyty-build-begin.json'
 $KytyRepoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..')).TrimEnd('\', '/')
+# The commit this repository pins the submodule to.
+$KytyPinnedCommit = ("$(git.exe -C $KytyRepoRoot ls-files --stage Tools/KytyPS5-jetsku)" -split '\s')[1]
 $KytyBuildOutputs = @('kyty_gpu.dll', 'kyty_gpu.pdb', '.astrobot-kyty.json', '.kyty-build-begin.json')
 
 function Stop-Kyty([string]$Text) { throw $Text }
