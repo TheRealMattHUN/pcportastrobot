@@ -16,18 +16,18 @@ The keymap file and the default layout follow Mücahit Püren's key bindings in 
  CMakeLists.txt                                |  10 +
  src/graphics/presentation/systemOverlay.cpp   |   4 +
  src/graphics/presentation/systemOverlay.h     |   2 +
- .../presentation/window/hostInput.cpp         | 328 ++++++++-
+ .../presentation/window/hostInput.cpp         | 328 +++++++-
  src/graphics/presentation/window/hostInput.h  |   4 +
  src/graphics/presentation/window/window.cpp   |   5 +-
  src/hybrid/kytyGpuBridge.cpp                  |   9 +-
  src/hybrid/padTouchSlots.h                    |  51 ++
- src/libs/controller.cpp                       | 221 ++++--
+ src/libs/controller.cpp                       | 235 ++++--
  src/libs/controller.h                         |  44 +-
- src/libs/hostPad.cpp                          | 339 +++++++++
- src/libs/hostPad.h                            |  92 +++
- src/libs/padMath.h                            |  39 ++
- tests/HostInputTests.cpp                      | 641 ++++++++++++++++++
- 14 files changed, 1728 insertions(+), 61 deletions(-)
+ src/libs/hostPad.cpp                          | 350 +++++++++
+ src/libs/hostPad.h                            |  94 +++
+ src/libs/padMath.h                            |  39 +
+ tests/HostInputTests.cpp                      | 717 ++++++++++++++++++
+ 14 files changed, 1828 insertions(+), 64 deletions(-)
  create mode 100644 src/hybrid/padTouchSlots.h
  create mode 100644 src/libs/hostPad.cpp
  create mode 100644 src/libs/hostPad.h
@@ -605,7 +605,7 @@ index 0000000000000000000000000000000000000000..eef4253d78372b1bac12c33633608f29
 +
 +#endif /* KYTY_HYBRID_PADTOUCHSLOTS_H_ */
 diff --git a/src/libs/controller.cpp b/src/libs/controller.cpp
-index 5d7f25efcdaf902e014453bdb0a877326c934358..a3d5c0efbbaed38631807ed8c898690e09454f49 100644
+index 5d7f25efcdaf902e014453bdb0a877326c934358..be5bbd2eb60e014c4d36fe3b4a786e76e97f66f7 100644
 --- a/src/libs/controller.cpp
 +++ b/src/libs/controller.cpp
 @@ -11,8 +11,10 @@
@@ -640,7 +640,7 @@ index 5d7f25efcdaf902e014453bdb0a877326c934358..a3d5c0efbbaed38631807ed8c898690e
  	void GetConnectionInfo(bool* flag, int* count);
  	void SetVibration(uint8_t large_motor, uint8_t small_motor);
  	int  GetActiveControllerId();
-@@ -148,9 +155,12 @@ private:
+@@ -148,9 +155,13 @@ private:
  
  	const int m_player;
  
@@ -650,13 +650,14 @@ index 5d7f25efcdaf902e014453bdb0a877326c934358..a3d5c0efbbaed38631807ed8c898690e
 +	[[nodiscard]] bool HasHostPad() const { return m_player == 0; }
 +	// What the game sees: the gamepad's state with the keyboard and the mouse on top. Caller holds m_mutex.
 +	ControllerState Merged();
++	uint8_t         NewTouchId();
 +	void            MergeTouch(ControllerState& state, const HostPadState& host);
 +	void            MergeMotion(ControllerState& state, const HostPadState& host);
 +	void            AddState();
  	struct VibrationRequest {
  		int      active_id   = -1;
  		uint8_t  large_motor = 0;
-@@ -167,15 +177,22 @@ private:
+@@ -167,20 +178,27 @@ private:
  	Common::Mutex    m_mutex;
  	PortState        m_port_state      = PortState::Uninitialized;
  	std::atomic<int> m_active_id       {-1};
@@ -682,7 +683,13 @@ index 5d7f25efcdaf902e014453bdb0a877326c934358..a3d5c0efbbaed38631807ed8c898690e
  	ControllerState  m_states[STATES_MAX];
  	bool             m_obtained[STATES_MAX] {};
  	uint32_t         m_states_num    = 0;
-@@ -507,7 +524,7 @@ void GameController::SetDevices(int active_id) {
+ 	uint32_t         m_first_state   = 0;
+-	uint8_t          m_next_touch_id = 1;
++	uint8_t          m_last_touch_id = 0;
+ 	// The game's last requests, re-sent when their intensity setting changes.
+ 	std::array<uint8_t, 2> m_vibration {};
+ 	uint64_t               m_vibration_until = 0;
+@@ -507,7 +525,7 @@ void GameController::SetDevices(int active_id) {
  		}
  	}
  
@@ -691,7 +698,7 @@ index 5d7f25efcdaf902e014453bdb0a877326c934358..a3d5c0efbbaed38631807ed8c898690e
  	if (!m_connected && new_connected) {
  		m_connected_count++;
  	}
-@@ -519,7 +536,6 @@ void GameController::SetDevices(int active_id) {
+@@ -519,7 +537,6 @@ void GameController::SetDevices(int active_id) {
  	m_up_reference_valid = false;
  	m_states_num    = 0;
  	m_first_state   = 0;
@@ -699,7 +706,7 @@ index 5d7f25efcdaf902e014453bdb0a877326c934358..a3d5c0efbbaed38631807ed8c898690e
  	m_vibration          = {};
  	m_vibration_until    = 0;
  	m_trigger_effect     = {};
-@@ -543,13 +559,14 @@ static bool PadStateCoalescing() {
+@@ -543,13 +560,14 @@ static bool PadStateCoalescing() {
  }
  
  void GameController::AddState() {
@@ -718,7 +725,7 @@ index 5d7f25efcdaf902e014453bdb0a877326c934358..a3d5c0efbbaed38631807ed8c898690e
  			return;
  		}
  	}
-@@ -574,7 +591,7 @@ void GameController::AddState() {
+@@ -574,7 +592,7 @@ void GameController::AddState() {
  	}
  
  	const auto index  = (m_first_state + m_states_num) % STATES_MAX;
@@ -727,6 +734,16 @@ index 5d7f25efcdaf902e014453bdb0a877326c934358..a3d5c0efbbaed38631807ed8c898690e
  	m_obtained[index] = false;
  	m_states_num++;
  }
+@@ -627,8 +645,7 @@ void GameController::TouchPad(int id, int finger, bool down, float x, float y) {
+ 		auto& touch  = m_state.touch[finger];
+ 		m_state.time = LibKernel::KernelGetProcessTime();
+ 		if (down && !touch.down) {
+-			touch.id        = m_next_touch_id;
+-			m_next_touch_id = m_next_touch_id == 127 ? 1 : m_next_touch_id + 1;
++			touch.id = NewTouchId();
+ 		}
+ 		touch.down = down;
+ 		touch.x    = static_cast<uint16_t>(std::clamp(x, 0.0f, 1.0f) * 1920.0f);
 @@ -637,29 +654,6 @@ void GameController::TouchPad(int id, int finger, bool down, float x, float y) {
  	}
  }
@@ -780,7 +797,7 @@ index 5d7f25efcdaf902e014453bdb0a877326c934358..a3d5c0efbbaed38631807ed8c898690e
  void GameController::ResetOrientation() {
  	Common::LockGuard lock(m_mutex);
  	m_state.orientation  = {0.0f, 0.0f, 0.0f, 1.0f};
-@@ -784,10 +771,108 @@ void GameController::ResetInputState() {
+@@ -784,10 +771,116 @@ void GameController::ResetInputState() {
  	m_state.time    = LibKernel::KernelGetProcessTime();
  	m_states_num    = 0;
  	m_first_state   = 0;
@@ -801,7 +818,7 @@ index 5d7f25efcdaf902e014453bdb0a877326c934358..a3d5c0efbbaed38631807ed8c898690e
 +
 +void GameController::ReleaseHostControls() {
 +	Common::LockGuard lock(m_mutex);
-+	m_host.Release();
++	m_host.Release(LibKernel::KernelGetProcessTime());
 +	AddState();
 +}
 +
@@ -846,11 +863,19 @@ index 5d7f25efcdaf902e014453bdb0a877326c934358..a3d5c0efbbaed38631807ed8c898690e
 +	return state;
 +}
 +
++// 1 to 127, but never the ID of a finger that is still down.
++uint8_t GameController::NewTouchId() {
++	const auto in_use = [this](const auto& touch) { return touch.down && touch.id == m_last_touch_id; };
++	do {
++		m_last_touch_id = m_last_touch_id == 127 ? 1 : m_last_touch_id + 1;
++	} while (std::any_of(std::begin(m_state.touch), std::end(m_state.touch), in_use) || in_use(m_host_touch));
++	return m_last_touch_id;
++}
++
 +// The host's finger takes a place on the touchpad that the gamepad does not use.
 +void GameController::MergeTouch(ControllerState& state, const HostPadState& host) {
 +	if (host.touch && !m_host_touch.down) {
-+		m_host_touch.id = m_next_touch_id;
-+		m_next_touch_id = m_next_touch_id == 127 ? 1 : m_next_touch_id + 1;
++		m_host_touch.id = NewTouchId();
 +	}
 +	m_host_touch.down = host.touch;
 +	m_host_touch.x    = static_cast<uint16_t>(host.touch_x * 1920.0f);
@@ -890,7 +915,7 @@ index 5d7f25efcdaf902e014453bdb0a877326c934358..a3d5c0efbbaed38631807ed8c898690e
  static void StopHostPad(SDL_Gamepad* pad) {
  	if (SDL_GetGamepadType(pad) == SDL_GAMEPAD_TYPE_PS5) {
  		DualSenseEffects effect {};
-@@ -916,11 +1001,12 @@ bool GameController::SetTriggerEffect(const PadTriggerEffectParam& param) {
+@@ -916,11 +1009,12 @@ bool GameController::SetTriggerEffect(const PadTriggerEffectParam& param) {
  
  void GameController::GetTriggerEffectState(int32_t* state) {
  	Common::LockGuard lock(m_mutex);
@@ -905,7 +930,7 @@ index 5d7f25efcdaf902e014453bdb0a877326c934358..a3d5c0efbbaed38631807ed8c898690e
  		               : 0;
  	}
  	// The first changes, for reports from games whose trigger actions still do not react.
-@@ -929,7 +1015,7 @@ void GameController::GetTriggerEffectState(int32_t* state) {
+@@ -929,7 +1023,7 @@ void GameController::GetTriggerEffectState(int32_t* state) {
  	if (reports < 32 && (state[0] != last[0] || state[1] != last[1])) {
  		std::fprintf(stderr, "Pad: trigger state %d,%d (modes %u,%u, travel %d,%d)\n", state[0], state[1],
  		             m_state_effect.command[0].mode, m_state_effect.command[1].mode,
@@ -914,7 +939,7 @@ index 5d7f25efcdaf902e014453bdb0a877326c934358..a3d5c0efbbaed38631807ed8c898690e
  		last = {state[0], state[1]};
  		reports++;
  	}
-@@ -988,7 +1074,8 @@ void GameController::ReadState(ControllerState* state, bool* flag, int* count) {
+@@ -988,7 +1082,8 @@ void GameController::ReadState(ControllerState* state, bool* flag, int* count) {
  
  	*flag  = m_connected;
  	*count = m_connected_count;
@@ -924,7 +949,7 @@ index 5d7f25efcdaf902e014453bdb0a877326c934358..a3d5c0efbbaed38631807ed8c898690e
  }
  
  int GameController::ReadStates(ControllerState* states, int states_num, bool* flag, int* count) {
-@@ -1002,6 +1089,12 @@ int GameController::ReadStates(ControllerState* states, int states_num, bool* fl
+@@ -1002,6 +1097,12 @@ int GameController::ReadStates(ControllerState* states, int states_num, bool* fl
  	*flag  = m_connected;
  	*count = m_connected_count;
  
@@ -937,7 +962,7 @@ index 5d7f25efcdaf902e014453bdb0a877326c934358..a3d5c0efbbaed38631807ed8c898690e
  	int ret_num = 0;
  
  	if (m_connected) {
-@@ -1119,6 +1212,32 @@ void ResetInputState() {
+@@ -1119,6 +1220,32 @@ void ResetInputState() {
  	}
  }
  
@@ -970,7 +995,7 @@ index 5d7f25efcdaf902e014453bdb0a877326c934358..a3d5c0efbbaed38631807ed8c898690e
  int GetActiveControllerId() {
  	return g_players[0] != nullptr ? g_players[0]->GetActiveControllerId() : -1;
  }
-@@ -1127,7 +1246,7 @@ bool IsPlayerConnected(int player) {
+@@ -1127,7 +1254,7 @@ bool IsPlayerConnected(int player) {
  	if (player < 0 || player >= Config::MAX_PLAYERS || g_players[player] == nullptr) {
  		return false;
  	}
@@ -1045,10 +1070,10 @@ index f8ab20df448a2efb5cb7acf087b22a653895d476..fc6d4caf88068b3690a1c43d7bb9d4c8
  enum class Setting { SpeakerVolume, VibrationIntensity, TriggerEffectIntensity };
 diff --git a/src/libs/hostPad.cpp b/src/libs/hostPad.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..eadb9baf6bf2906f5facf6b96c4c1a07f2dc1160
+index 0000000000000000000000000000000000000000..4a2e6b8192ace41ba34ad066b578974e55967ac3
 --- /dev/null
 +++ b/src/libs/hostPad.cpp
-@@ -0,0 +1,339 @@
+@@ -0,0 +1,350 @@
 +#include "libs/hostPad.h"
 +
 +#include <algorithm>
@@ -1170,12 +1195,20 @@ index 0000000000000000000000000000000000000000..eadb9baf6bf2906f5facf6b96c4c1a07
 +	if (index >= m_down.size() || m_down[index] == down) {
 +		return;
 +	}
-+	m_idle        = false;
++	m_idle = false;
++	if (control == HostControl::Tilt) {
++		// The time and the movement up to now still belong to the old state.
++		AdvanceTilt(now_us);
++		for (auto* spring: {&m_turn, &m_pitch}) {
++			down ? spring->Hold() : spring->Release();
++		}
++	}
 +	m_down[index] = down;
 +	if (!down) {
 +		return;
 +	}
-+	m_unread[index] = true;
++	// Tilt and Shake move the pad for exactly as long as they are held. Everything else counts as a press.
++	m_unread[index] = control != HostControl::Tilt && control != HostControl::Shake;
 +	if (control >= HostControl::TouchPadSwipeUp && control <= HostControl::TouchPadSwipeRight) {
 +		const bool touching = m_state.touch || m_swipe != HostControl::None;
 +		m_swipe             = control;
@@ -1190,7 +1223,8 @@ index 0000000000000000000000000000000000000000..eadb9baf6bf2906f5facf6b96c4c1a07
 +	counts[1] += y;
 +}
 +
-+void HostPad::Release() {
++void HostPad::Release(uint64_t now_us) {
++	SetControl(HostControl::Tilt, false, now_us);
 +	m_idle          = false;
 +	m_down          = {};
 +	m_unread        = {};
@@ -1302,38 +1336,39 @@ index 0000000000000000000000000000000000000000..eadb9baf6bf2906f5facf6b96c4c1a07
 +	}
 +}
 +
-+// Lets go without swinging on in the direction the mouse was moving.
-+void HostPad::Spring::Release() {
-+	target = 0.0f;
-+	if (value * velocity > 0.0f) {
-+		velocity = 0.0f;
-+	}
++void HostPad::Spring::Hold() {
++	target = value;
 +}
 +
-+void HostPad::AdvanceMotion(bool tilting, bool shaking, float dt) {
-+	if (tilting && !m_tilting) {
-+		m_turn.target  = m_turn.value;
-+		m_pitch.target = m_pitch.value;
-+	} else if (!tilting && m_tilting) {
-+		m_turn.Release();
-+		m_pitch.Release();
-+	}
-+	if (tilting) {
-+		const auto move = [](Spring& spring, float counts) {
-+			spring.target = std::clamp(spring.target + counts * Tuning::TILT_PER_COUNT, -Tuning::TILT_LIMIT,
-+			                           Tuning::TILT_LIMIT);
-+		};
-+		move(m_turn, m_tilt_counts[0]);
-+		move(m_pitch, -m_tilt_counts[1]);
-+	}
-+	m_tilt_counts     = {};
-+	m_tilting         = tilting;
++// The angle must only fall from here. The mouse can leave the spring moving away from level, or towards it so
++// fast that it would swing through to the other side.
++void HostPad::Spring::Release() {
++	target            = 0.0f;
++	const float limit = -Tuning::TILT_RETURN_SPEED * value;
++	velocity          = std::clamp(velocity, std::min(limit, 0.0f), std::max(limit, 0.0f));
++}
++
++void HostPad::AdvanceTilt(uint64_t now_us) {
++	const bool tilting = m_down[static_cast<std::size_t>(HostControl::Tilt)];
++	const auto move    = [](Spring& spring, float counts) {
++		spring.target = std::clamp(spring.target + counts * Tuning::TILT_PER_COUNT, -Tuning::TILT_LIMIT,
++		                           Tuning::TILT_LIMIT);
++	};
++	move(m_turn, m_tilt_counts[0]);
++	move(m_pitch, -m_tilt_counts[1]);
++	m_tilt_counts = {};
++
++	const float dt    = static_cast<float>(now_us - m_tilt_us) * 0.000001f;
 +	const float speed = tilting ? Tuning::TILT_FOLLOW_SPEED : Tuning::TILT_RETURN_SPEED;
 +	m_turn.Advance(speed, dt);
 +	m_pitch.Advance(speed, dt);
++	m_tilt_us = now_us;
++}
 +
++void HostPad::AdvanceMotion(float dt) {
++	const auto  down = [&](HostControl control) { return m_down[static_cast<std::size_t>(control)]; };
 +	const float ramp = dt / Tuning::SHAKE_RAMP_S;
-+	m_shake_level    = std::clamp(m_shake_level + (shaking ? ramp : -ramp), 0.0f, 1.0f);
++	m_shake_level    = std::clamp(m_shake_level + (down(HostControl::Shake) ? ramp : -ramp), 0.0f, 1.0f);
 +	m_shake_phase    = m_shake_level == 0.0f
 +	                       ? 0.0f
 +	                       : std::fmod(m_shake_phase + 2.0f * std::numbers::pi_v<float> * Tuning::SHAKE_HZ * dt,
@@ -1353,7 +1388,7 @@ index 0000000000000000000000000000000000000000..eadb9baf6bf2906f5facf6b96c4c1a07
 +	m_state.shake    = {Tuning::SHAKE_G[0] * sine,
 +	                    Tuning::SHAKE_G[1] * m_shake_level * std::sin(2.0f * m_shake_phase),
 +	                    Tuning::SHAKE_G[2] * cosine};
-+	m_state.motion   = tilting || !m_turn.AtRest() || !m_pitch.AtRest() || m_shake_level > 0.0f;
++	m_state.motion   = down(HostControl::Tilt) || !m_turn.AtRest() || !m_pitch.AtRest() || m_shake_level > 0.0f;
 +}
 +
 +const HostPadState& HostPad::Advance(uint64_t now_us) {
@@ -1371,7 +1406,8 @@ index 0000000000000000000000000000000000000000..eadb9baf6bf2906f5facf6b96c4c1a07
 +	constexpr uint64_t min_step_us = 1000;
 +	if (now_us >= m_time_us + min_step_us) {
 +		const float dt = static_cast<float>(now_us - m_time_us) * 0.000001f;
-+		AdvanceMotion(Held(HostControl::Tilt, now_us), Held(HostControl::Shake, now_us), dt);
++		AdvanceTilt(now_us);
++		AdvanceMotion(dt);
 +		AdvanceCamera(now_us, dt);
 +		m_time_us = now_us;
 +	}
@@ -1390,10 +1426,10 @@ index 0000000000000000000000000000000000000000..eadb9baf6bf2906f5facf6b96c4c1a07
 +} // namespace Libs::Controller
 diff --git a/src/libs/hostPad.h b/src/libs/hostPad.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..cc5ad5e2677f32a185df60f329c80ef3a0944e45
+index 0000000000000000000000000000000000000000..1b9fba684550cc4e46727526c0f09edf95ae6ea5
 --- /dev/null
 +++ b/src/libs/hostPad.h
-@@ -0,0 +1,92 @@
+@@ -0,0 +1,94 @@
 +#ifndef EMULATOR_INCLUDE_EMULATOR_HOST_PAD_H_
 +#define EMULATOR_INCLUDE_EMULATOR_HOST_PAD_H_
 +
@@ -1433,7 +1469,7 @@ index 0000000000000000000000000000000000000000..cc5ad5e2677f32a185df60f329c80ef3
 +public:
 +	void SetControl(HostControl control, bool down, uint64_t now_us);
 +	void MoveMouse(float x, float y);
-+	void Release();
++	void Release(uint64_t now_us);
 +
 +	// Moves the camera, the tilt, the shake and the swipe on to now_us.
 +	const HostPadState& Advance(uint64_t now_us);
@@ -1454,6 +1490,7 @@ index 0000000000000000000000000000000000000000..cc5ad5e2677f32a185df60f329c80ef3
 +		float velocity = 0.0f;
 +
 +		void               Advance(float speed, float dt);
++		void               Hold();
 +		void               Release();
 +		[[nodiscard]] bool AtRest() const { return value == target && velocity == 0.0f; }
 +	};
@@ -1462,7 +1499,8 @@ index 0000000000000000000000000000000000000000..cc5ad5e2677f32a185df60f329c80ef3
 +	[[nodiscard]] Vec2 StickKeys(HostControl up, uint64_t now_us) const;
 +	void               AdvanceTouch(uint64_t now_us);
 +	void               AdvanceCamera(uint64_t now_us, float dt);
-+	void               AdvanceMotion(bool tilting, bool shaking, float dt);
++	void               AdvanceTilt(uint64_t now_us);
++	void               AdvanceMotion(float dt);
 +
 +	std::array<bool, HOST_CONTROL_COUNT>     m_down {};
 +	std::array<bool, HOST_CONTROL_COUNT>     m_unread {};
@@ -1474,7 +1512,7 @@ index 0000000000000000000000000000000000000000..cc5ad5e2677f32a185df60f329c80ef3
 +	Vec2                                     m_camera_counts {}; // not passed on to the stick yet
 +	std::deque<Motion>                       m_camera_moves;
 +	Vec2                                     m_camera_stick {};
-+	bool                                     m_tilting = false;
++	uint64_t                                 m_tilt_us = 0;
 +	Spring                                   m_turn;  // rad, right is positive
 +	Spring                                   m_pitch; // rad, up is positive
 +	float                                    m_shake_level = 0.0f;
@@ -1533,10 +1571,10 @@ index 0000000000000000000000000000000000000000..fdb298ebe91c8b3d6dc58d606920a644
 +#endif /* EMULATOR_INCLUDE_EMULATOR_PAD_MATH_H_ */
 diff --git a/tests/HostInputTests.cpp b/tests/HostInputTests.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..db81bf54b17b99b64c4ca9a3b633f9a2a1e9f8c2
+index 0000000000000000000000000000000000000000..f34d7ed632d8aa9f0f5ba63c8a20c31ba9a61885
 --- /dev/null
 +++ b/tests/HostInputTests.cpp
-@@ -0,0 +1,641 @@
+@@ -0,0 +1,717 @@
 +// Feeds SDL key, mouse and focus events to the production input code and checks the pad the game reads.
 +#include <SDL3/SDL.h>
 +#include <algorithm>
@@ -2053,6 +2091,73 @@ index 0000000000000000000000000000000000000000..db81bf54b17b99b64c4ca9a3b633f9a2
 +	Check(data.right_stick_x > 128 && data.acceleration_y == 1.0f, "movement made before Tilt tilted the pad");
 +}
 +
++// Degrees to the right, while the pad only turns and does not pitch.
++float Turn() {
++	return 0.0f - std::asin(std::clamp(Read().acceleration_x, -1.0f, 1.0f)) / DEGREE;
++}
++
++// The pad may only return to level after Tilt is let go: never tilt further and never swing past level.
++void CheckReturnToLevel(const char* name) {
++	const float released = Turn();
++	MouseButton(SDL_BUTTON_RIGHT, false);
++	float last = released, lowest = released;
++	for (int i = 0; i < 300; i++) {
++		(void)ReadAfter(RELAY_US);
++		const float turn = Turn();
++		Check(turn <= last + 0.001f, "the pad tilted further after Tilt was released");
++		last   = turn;
++		lowest = std::min(lowest, turn);
++	}
++	std::printf("Tilt, %s: %.2f degrees at release, lowest afterwards %.2f\n", name, released, lowest);
++	Check(lowest >= 0.0f && last < 0.01f, "the pad swung past level or did not return to it");
++}
++
++void TestTiltRelease() {
++	CapturedInput input;
++	MouseButton(SDL_BUTTON_RIGHT, true);
++	MouseMove(1200.0f, 0.0f);
++	(void)ReadAfter(1000000);
++	Check(std::fabs(Turn() - 60.0f) < 0.1f, "the pad did not reach 60 degrees");
++	for (int i = 0; i < 18; i++) { // 72 ms the other way
++		MouseMove(-120.0f, 0.0f);
++		(void)ReadAfter(RELAY_US);
++	}
++	CheckReturnToLevel("reversed before release");
++
++	MouseButton(SDL_BUTTON_RIGHT, true);
++	for (int i = 0; i < 3; i++) { // 12 ms
++		MouseMove(400.0f, 0.0f);
++		(void)ReadAfter(RELAY_US);
++	}
++	Check(Turn() > 3.0f, "a short tilt did not move the pad");
++	CheckReturnToLevel("held 12 ms");
++
++	MouseButton(SDL_BUTTON_RIGHT, true);
++	MouseMove(600.0f, 0.0f);
++	now_us += 11000;
++	MouseButton(SDL_BUTTON_RIGHT, false);
++	now_us += 189000; // The relay hangs.
++	const float after_pause = Turn();
++	std::printf("Tilt, released 11 ms into a 200 ms pause of the relay: %.2f degrees after it\n", after_pause);
++	// It was at 3.17 degrees when the button went up.
++	Check(after_pause > 0.0f && after_pause < 3.17f, "Tilt went on while the relay hung");
++	(void)ReadAfter(1000000);
++
++	MouseButton(SDL_BUTTON_RIGHT, true);
++	(void)ReadAfter(100000);
++	MouseMove(600.0f, 0.0f);
++	now_us += 3000;
++	MouseButton(SDL_BUTTON_RIGHT, false);
++	now_us += 1000;
++	const float last_movement = Turn();
++	std::printf("Tilt, moved 3 ms before release: %.2f degrees at the next read\n", last_movement);
++	Check(last_movement > 0.1f, "the last movement before the release was lost");
++	(void)ReadAfter(RELAY_US);
++	Check(Turn() < last_movement, "the last movement went on after the release");
++	(void)ReadAfter(1000000);
++	Check(Turn() == 0.0f, "the pad did not return to level");
++}
++
 +void TestShake() {
 +	Input input;
 +	Key(SDL_SCANCODE_R, true);
@@ -2156,6 +2261,14 @@ index 0000000000000000000000000000000000000000..db81bf54b17b99b64c4ca9a3b633f9a2
 +	Check(out[0].id == swipe && out[1].active == 0, "a new contact continued the one before it");
 +	slots.Place(Read().touch_data, out);
 +	Check(out[1].active == 1 && out[1].x == 1728, "a new contact got no slot");
++
++	(void)ReadAfter(300000);
++	const auto held = Read().touch_data.touch[0].id;
++	for (int i = 0; i < 300; i++) {
++		SetTouchPad(1, 1, true, 0.5f, 0.5f);
++		Check(Read().touch_data.touch[1].id != held, "a new finger got the ID of one that is still down");
++		SetTouchPad(1, 1, false, 0.5f, 0.5f);
++	}
 +}
 +} // namespace
 +
@@ -2172,6 +2285,7 @@ index 0000000000000000000000000000000000000000..db81bf54b17b99b64c4ca9a3b633f9a2
 +	TestMouseCamera();
 +	TestTilt();
 +	TestTiltDuringMovement();
++	TestTiltRelease();
 +	TestShake();
 +	TestGamepadMotion();
 +	TestTouchpad();

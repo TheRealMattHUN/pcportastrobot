@@ -139,6 +139,9 @@ The game is played with a DualSense, or with the [keyboard and mouse](../README.
 `--env ASTROHYBRID_KEYMAP <file>` starts it with your own keys. [Source/README.md](../Source/README.md#keyboard-and-mouse)
 describes the file.
 
+If your desktop does not let the game capture the mouse, the camera stops when the cursor reaches the edge of the
+screen. You can bind keys for the camera in the launcher.
+
 ## Troubleshooting
 
 - `kyty_gpu.so ... cannot allocate memory in static TLS block`: libkernel loads
