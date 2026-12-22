@@ -29,7 +29,7 @@ index 5bfbbc2b96b4957174e4913b2beebab44ff0d451..0a67a47d0f733770f5183ad9ef35e462
  
  } // namespace Libs::Graphics
 diff --git a/src/hybrid/kytyGpuBridge.cpp b/src/hybrid/kytyGpuBridge.cpp
-index 1193955a29441271093e46ccbe96e3c117bca8aa..dac9cbca996b67dc2ac693e5d559a15683839d54 100644
+index 48a48ab168789ae2fcb9755d66311b0553d67b91..8ff526e76bd526a0d95276d3bfffa88102a2d2aa 100644
 --- a/src/hybrid/kytyGpuBridge.cpp
 +++ b/src/hybrid/kytyGpuBridge.cpp
 @@ -53,6 +53,8 @@
@@ -100,7 +100,7 @@ index 1193955a29441271093e46ccbe96e3c117bca8aa..dac9cbca996b67dc2ac693e5d559a156
  	const GuestLoad::FaultScope guest_load(guest_code ? info.native_context : nullptr);
  	return Libs::LibKernel::Memory::HandleGpuFault(access, info.access_violation_vaddr);
  }
-@@ -686,10 +701,17 @@ int ApiStartGraphics() {
+@@ -690,10 +705,17 @@ int ApiStartGraphics() {
  	if (g_host.publish_pad != nullptr) {
  		g_relay = std::thread(Relay);
  	}
@@ -118,7 +118,7 @@ index 1193955a29441271093e46ccbe96e3c117bca8aa..dac9cbca996b67dc2ac693e5d559a156
  	g_state.store(State::Graphics);
  	Log(0, "start_graphics: Kyty renderer running (%lld ms)",
  	    static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(
-@@ -798,14 +820,38 @@ const KytyGpuNidInfo* ApiFindNid(const char* nid) {
+@@ -802,14 +824,38 @@ const KytyGpuNidInfo* ApiFindNid(const char* nid) {
  std::mutex g_lazy;
  
  const KytyGpuHostCallbacks* FindHost() {
@@ -159,7 +159,7 @@ index 1193955a29441271093e46ccbe96e3c117bca8aa..dac9cbca996b67dc2ac693e5d559a156
  }
  
  struct Tables {
-@@ -827,6 +873,36 @@ const KytyGpuApi g_api = {
+@@ -831,6 +877,36 @@ const KytyGpuApi g_api = {
  
  } // namespace
  
@@ -196,7 +196,7 @@ index 1193955a29441271093e46ccbe96e3c117bca8aa..dac9cbca996b67dc2ac693e5d559a156
  // Game code reached an export no host has bound yet: AstroBot.exe loads the shims and calls
  // straight in. Find the host module, bind the exports and start the renderer, once.
  extern "C" __attribute__((used)) void* KytyGpuLazyResolve(uint32_t index) {
-@@ -858,6 +934,24 @@ extern "C" __attribute__((used)) void* KytyGpuLazyResolve(uint32_t index) {
+@@ -862,6 +938,24 @@ extern "C" __attribute__((used)) void* KytyGpuLazyResolve(uint32_t index) {
  	return g_kyty_gpu_slots[index];
  }
  

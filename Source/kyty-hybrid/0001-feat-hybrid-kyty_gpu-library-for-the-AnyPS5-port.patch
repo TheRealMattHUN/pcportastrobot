@@ -7,7 +7,7 @@ The bridge that lets AnyPS5's AstroBot.exe render with Kyty, the script that lin
 emulator's objects, its load test, and the handover of AnyPS5's guest address ranges.
 ---
  src/hybrid/kytyGpuApi.h                | 228 ++++++
- src/hybrid/kytyGpuBridge.cpp           | 936 +++++++++++++++++++++++++
+ src/hybrid/kytyGpuBridge.cpp           | 940 +++++++++++++++++++++++++
  src/hybrid/kytyGpuNids.inc             | 102 +++
  src/hybrid/kyty_gpu.def                | 105 +++
  src/kernel/memory.cpp                  |  29 +
@@ -18,7 +18,7 @@ emulator's objects, its load test, and the handover of AnyPS5's guest address ra
  tests/hybrid/kytyGpuTestHost.c         |  55 ++
  tools/hybrid/build_kyty_gpu.py         | 127 ++++
  tools/hybrid/gen_kyty_gpu_exports.py   |  95 +++
- 12 files changed, 2002 insertions(+), 56 deletions(-)
+ 12 files changed, 2006 insertions(+), 56 deletions(-)
  create mode 100644 src/hybrid/kytyGpuApi.h
  create mode 100644 src/hybrid/kytyGpuBridge.cpp
  create mode 100644 src/hybrid/kytyGpuNids.inc
@@ -264,10 +264,10 @@ index 0000000000000000000000000000000000000000..295bdf38880d26cf215630ec8010bd81
 +#endif /* KYTY_HYBRID_KYTYGPUAPI_H_ */
 diff --git a/src/hybrid/kytyGpuBridge.cpp b/src/hybrid/kytyGpuBridge.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..1193955a29441271093e46ccbe96e3c117bca8aa
+index 0000000000000000000000000000000000000000..48a48ab168789ae2fcb9755d66311b0553d67b91
 --- /dev/null
 +++ b/src/hybrid/kytyGpuBridge.cpp
-@@ -0,0 +1,936 @@
+@@ -0,0 +1,940 @@
 +// AstroHybrid bridge: Kyty's GPU stack as kyty_gpu.dll for AnyPS5's native AstroBot.exe.
 +//
 +// The DLL exports every graphics NID the game imports from libSceAgc, libSceAgcDriver and
@@ -925,12 +925,16 @@ index 0000000000000000000000000000000000000000..1193955a29441271093e46ccbe96e3c1
 +		Libs::LibKernel::Memory::AdoptHostPlaceholders(LowBase, LowSize);
 +		const uint64_t gib     = EnvironmentSize("KYTY_GPU_GUEST_GIB", 64);
 +		uint64_t       base    = 0;
-+		const int      donated = g_host.donate_guest_range(g_host.user, gib << 30u, &base);
-+		if (donated != 0) {
-+			Log(2, "start_graphics: the host could not release %llu GiB of guest address space (%d)",
-+			    static_cast<unsigned long long>(gib), donated);
-+			return KYTY_GPU_E_HOST_CALLBACK;
-+		}
++		// The host hands out its highest free range first, and Kyty maps no game memory in the AMM window at the top.
++		do {
++			base              = 0;
++			const int donated = g_host.donate_guest_range(g_host.user, gib << 30u, &base);
++			if (donated != 0) {
++				Log(2, "start_graphics: the host could not release %llu GiB of guest address space (%d)",
++				    static_cast<unsigned long long>(gib), donated);
++				return KYTY_GPU_E_HOST_CALLBACK;
++			}
++		} while (base + (gib << 30u) > Libs::LibKernel::Memory::kAmmWindowBase);
 +		Libs::LibKernel::Memory::AdoptHostPlaceholders(base, gib << 30u);
 +		Log(0, "start_graphics: Kyty's guest memory window 0x%llx + %llu GiB, driver memory 0x%llx",
 +		    static_cast<unsigned long long>(base), static_cast<unsigned long long>(gib),
