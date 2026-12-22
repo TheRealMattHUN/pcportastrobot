@@ -81,15 +81,16 @@ internal static class KeyBindingTests
     private static void CheckSettings()
     {
         var old = JsonSerializer.Deserialize<AppSettings>("""{ "GamePath": "/dump", "DsWirelessHaptics": true }""")!;
-        Require(old is { GamePath: "/dump", DsWirelessHaptics: true, KeyBindings: null, MouseSensitivity: null, MouseInvertY: false } &&
+        Require(old is { GamePath: "/dump", DsWirelessHaptics: true, KeyBindings: null, MouseSensitivity: null, MouseInvertY: false, ShowKeysInPrompts: true } &&
                 KeyBindings.Sensitivity(old) == 1.0, "An older settings file did not load with the default keys");
 
         KeyBindings.Assign(old, "Shake", 1, "Mouse:X2");
         old.MouseSensitivity = 2.5;
         old.MouseInvertY = true;
+        old.ShowKeysInPrompts = false;
         var loaded = JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(old))!;
         Require(KeyBindings.Effective(loaded)["Shake"].SequenceEqual(new[] { "R", "Mouse:X2" }) && loaded.KeyBindings!.Count == 1 &&
-                loaded is { MouseSensitivity: 2.5, MouseInvertY: true, GamePath: "/dump" }, "The bindings were not saved");
+                loaded is { MouseSensitivity: 2.5, MouseInvertY: true, ShowKeysInPrompts: false, GamePath: "/dump" }, "The bindings were not saved");
     }
 
     private static void CheckEditor()

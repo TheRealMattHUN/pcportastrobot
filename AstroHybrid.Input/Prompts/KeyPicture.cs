@@ -25,6 +25,19 @@ namespace AstroHybrid.Input.Prompts
             return label.Replace(' ', '\n');
         }
 
+        /// <summary>A shorter form of a long label, for a badge of a few pixels.</summary>
+        public static string Short(string label) => label switch
+        {
+            "Page\nUp" => "Pg\nUp",
+            "Page\nDown" => "Pg\nDn",
+            "Back\nspace" => "Bk\nsp",
+            "Num\nEnter" => "Num\nEnt",
+            "Caps\nLock" => "Cap",
+            "Left\nShift" => "L\nShft",
+            "Right\nShift" => "R\nShft",
+            _ => label,
+        };
+
         private static bool CanDraw(char character) => character is ' ' or '↑' or '↓' or '←' or '→' || TrueTypeFont.SelawikBold.Has(character);
 
         public static byte[] Draw(string label, int size) =>

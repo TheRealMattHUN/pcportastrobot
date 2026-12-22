@@ -19,6 +19,7 @@ namespace AstroHybrid.Input.Prompts
         // The 3 largest mip levels. On the others a symbol is a few pixels.
         private const int DrawnLevels = 3;
         private const int Opaque = 200;
+        private const int SmallBadge = 28;
 
         // The part of a round badge's radius that every symbol reaches into and the rim does not.
         private const double Middle = 0.7;
@@ -345,7 +346,7 @@ namespace AstroHybrid.Input.Prompts
         {
             var size = Math.Min(badge.Width, badge.Height);
             int left = badge.Left + (badge.Width - size) / 2, top = badge.Top + (badge.Height - size) / 2;
-            var picture = KeyPicture.Draw(label, size);
+            var picture = KeyPicture.Draw(size < SmallBadge ? KeyPicture.Short(label) : label, size);
             for (var i = 0; i < picture.Length; i++)
             {
                 var offset = At(left + i % size, top + i / size);

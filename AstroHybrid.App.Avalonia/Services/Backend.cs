@@ -31,6 +31,7 @@ public sealed class AppSettings : IKeyboardMouseSettings
     public Dictionary<string, string?[]>? KeyBindings { get; set; }
     public double? MouseSensitivity { get; set; }
     public bool MouseInvertY { get; set; }
+    public bool ShowKeysInPrompts { get; set; } = true;
 
     /// <summary>Settings files from the full launcher can hold a 21:9 size; the game renders 16:9.</summary>
     internal void NormalizeResolution()
@@ -272,7 +273,8 @@ public sealed class Backend
         _ => null,
     };
 
-    public void StartGame(AppSettings settings)
+    /// <param name="keysInPrompts">Whether the table of the button prompts shows these keys.</param>
+    public void StartGame(AppSettings settings, bool keysInPrompts)
     {
         if (GameRunning)
         {
@@ -291,7 +293,7 @@ public sealed class Backend
             return;
         }
 
-        WriteKeyBindings(settings);
+        keysInPrompts &= WriteKeyBindings(settings);
 
         var start = new ProcessStartInfo(Python)
         {
@@ -305,6 +307,10 @@ public sealed class Backend
         foreach (var argument in RunArguments(settings))
         {
             start.ArgumentList.Add(argument);
+        }
+        if (!keysInPrompts && Environment.GetEnvironmentVariable(ButtonPrompts.PathVariable) is null)
+        {
+            foreach (var argument in new[] { "--env", ButtonPrompts.PathVariable, "0" }) start.ArgumentList.Add(argument);
         }
         start.Environment["PYTHONUNBUFFERED"] = "1";
 
@@ -338,25 +344,28 @@ public sealed class Backend
     }
 
     // astrohybrid.py gives the file to the game, also when it is started from a terminal.
-    public void WriteKeyBindings(AppSettings settings)
+    public bool WriteKeyBindings(AppSettings settings)
     {
-        if (!KeyBindings.TryWriteFile(settings, HybridDirectory, out var error) && HybridReady)
-        {
-            Emit(error);
-        }
+        if (KeyBindings.TryWriteFile(settings, HybridDirectory, out var error)) return true;
+        if (HybridReady) Emit(error);
+        return false;
     }
 
-    /// <summary>Draws the bound keys into the game's button pictures. It takes a second or two after a change, so not on the UI thread.</summary>
-    public void WriteButtonPrompts(AppSettings settings, IReadOnlyDictionary<int, string> keyboardLayout)
+    /// <summary>
+    /// Draws the bound keys into the game's button pictures, away from the calling thread, because it takes a second or two
+    /// after a change. Returns whether the game can show them.
+    /// </summary>
+    public async Task<bool> WriteButtonPromptsAsync(AppSettings settings)
     {
-        if (HybridReady && !ButtonPrompts.TryUpdate(settings, keyboardLayout, FindPromptFiles, HybridDirectory, out var error)) Emit(error);
+        if (!HybridReady || new[] { ButtonPrompts.PathVariable, KeyBindings.PathVariable }.Any(name => Environment.GetEnvironmentVariable(name) is not null)) return false;
+        return await ButtonPrompts.UpdateAsync(() => ButtonPrompts.Labels(settings, X11Keyboard.ReadLayout()), FindPromptFiles, HybridDirectory, Emit);
     }
 
-    public void RemoveOutdatedButtonPrompts(AppSettings settings, IReadOnlyDictionary<int, string> keyboardLayout) =>
-        ButtonPrompts.RemoveOutdated(settings, keyboardLayout, FindPromptFiles, HybridDirectory);
+    public void RemoveOutdatedButtonPrompts(AppSettings settings) =>
+        ButtonPrompts.RemoveOutdated(ButtonPrompts.Labels(settings, X11Keyboard.ReadLayout()), FindPromptFiles, HybridDirectory);
 
-    private PromptSource? FindPromptFiles() =>
-        PromptSource.FromDataFolder(Path.Combine(HybridDirectory, "app0", "data")) ?? PromptSource.FromArchive(Path.Combine(HybridDirectory, "app0.zar"));
+    private PromptSource? FindPromptFiles() => PromptSource.FirstOf(
+        PromptSource.FromDataFolder(Path.Combine(HybridDirectory, "app0", "data")), PromptSource.FromArchive(Path.Combine(HybridDirectory, "app0.zar")));
 
     private async Task ObserveGameExitAsync(Process process)
     {

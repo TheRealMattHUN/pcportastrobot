@@ -113,6 +113,8 @@
                         <TextBlock Text="{Binding SensitivityText}" Style="{StaticResource BodyTextStyle}" VerticalAlignment="Center" Margin="14,0,0,0"/>
                     </StackPanel>
                     <CheckBox Content="Invert vertical camera movement" IsChecked="{Binding InvertY}"
+                              Style="{StaticResource ModernCheckBoxStyle}" HorizontalAlignment="Left" Margin="0,0,0,8"/>
+                    <CheckBox Content="Show my keys in the game's button prompts" IsChecked="{Binding ShowKeysInPrompts}"
                               Style="{StaticResource ModernCheckBoxStyle}" HorizontalAlignment="Left" Margin="0,0,0,24"/>
 
                     <Grid>

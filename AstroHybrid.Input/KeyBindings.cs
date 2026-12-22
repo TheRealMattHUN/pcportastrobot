@@ -16,6 +16,9 @@ namespace AstroHybrid.Input
         double? MouseSensitivity { get; set; }
 
         bool MouseInvertY { get; set; }
+
+        /// <summary>Whether the game's button pictures show the keys. On by default.</summary>
+        bool ShowKeysInPrompts { get; set; }
     }
 
     public sealed class GameControl(string name, string group, string label, params string[] defaults)
@@ -120,6 +123,7 @@ namespace AstroHybrid.Input
             settings.KeyBindings = null;
             settings.MouseSensitivity = null;
             settings.MouseInvertY = false;
+            settings.ShowKeysInPrompts = true;
         }
 
         public static double Sensitivity(IKeyboardMouseSettings settings) =>

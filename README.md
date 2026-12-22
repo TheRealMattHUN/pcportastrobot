@@ -98,6 +98,7 @@ While you use the keyboard or the mouse, the buttons on the game's screen show y
 - This covers Cross, Circle, Square, Triangle, L1, R1, L2 and R2. The launcher draws the keys onto the pictures from your copy of the game when you press Play, and again after you change a key.
 - Sticks, L3, R3, the D-pad, the touchpad, Options and the microphone button keep their PlayStation pictures. So does a button without a key.
 - If the game's pictures cannot be read, the game starts with its own.
+- **Show my keys in the game's button prompts** on the Controller page turns this off.
 
 ## Saves
 

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using AstroHybrid.App.Tests;
 using AstroHybrid.Input;
 using AstroHybrid.Input.Prompts;
@@ -17,6 +18,7 @@ internal static class ButtonPromptTests
         public Dictionary<string, string?[]>? KeyBindings { get; set; }
         public double? MouseSensitivity { get; set; }
         public bool MouseInvertY { get; set; }
+        public bool ShowKeysInPrompts { get; set; } = true;
     }
 
     public static void Check()
@@ -38,7 +40,41 @@ internal static class ButtonPromptTests
         var decoded = new byte[64];
         Bc7.EncodeBlockMode6(gradient, block, 0);
         Bc7.DecodeBlock(block, 0, decoded);
+        CheckDecoder();
         Require((block[0] & 0x7F) == 0x40 && gradient.Zip(decoded, (a, b) => Math.Abs(a - b)).Max() <= 6, "BC7 encoding changed the colours");
+    }
+
+    // The hashes of what Pillow's decoder makes of the same 1024 random blocks in each mode.
+    private static void CheckDecoder()
+    {
+        string[] expected =
+        {
+            "c36c6e657c5e0fcd3ebd0311a79479501933e6a7ab33dfe58b2d6dc650aa9e9e", "e47ac5a751512aa4ea05faab660e97291a6fd000be9f0ab1c2808f9b42559c50",
+            "fbe661de228c2dee1de59311d9b6484aea75ee14207f066b0cf2112409952276", "e774551d3f52639af1edd56f2d5e07e6679dcaa033046e3753938b4c32ce5afb",
+            "09bba374e4788d480c8f5fb7a701b5010dd160d728368d05d8de9b4e05baff85", "c871f1007aab8813bf9ea0604dae829014ea092371e4569c9b4ce5dffb2d613b",
+            "e65583127073cd1402eeecad14ecd9d163d25a9055683300d97286acaab998e7", "dbe014bb48fba14f63166f15b1a9458d530e9c4e50e30069f21367c7fd0868c1",
+        };
+        var random = 1L;
+        var block = new byte[16];
+        var pixels = new byte[64];
+        for (var mode = 0; mode < 8; mode++)
+        {
+            using var decoded = new MemoryStream();
+            for (var count = 0; count < 1024; count++)
+            {
+                for (var i = 0; i < 16; i++)
+                {
+                    random = (random * 1103515245 + 12345) & 0x7fffffff;
+                    block[i] = (byte)(random >> 16);
+                }
+                block[0] = (byte)(block[0] & ~((1 << (mode + 1)) - 1) | 1 << mode);
+                Bc7.DecodeBlock(block, 0, pixels);
+                decoded.Write(pixels, 0, pixels.Length);
+            }
+            using var sha = SHA256.Create();
+            var hash = string.Concat(sha.ComputeHash(decoded.ToArray()).Select(value => value.ToString("x2")));
+            Require(hash == expected[mode], $"BC7 mode {mode} is decoded wrongly");
+        }
     }
 
     private static void CheckLabels()
@@ -123,8 +159,9 @@ internal static class ButtonPromptTests
                 reads++;
                 return source.Read(paths);
             });
+            IReadOnlyList<string?> Labels(IReadOnlyDictionary<int, string>? layout = null) => ButtonPrompts.Labels(settings, layout ?? UsLayout);
             bool Update(IReadOnlyDictionary<int, string>? layout = null) =>
-                ButtonPrompts.TryUpdate(settings, layout ?? UsLayout, () => Counted(PromptSource.FromDataFolder(game)!), run, out _);
+                ButtonPrompts.TryUpdate(Labels(layout), () => Counted(PromptSource.FromDataFolder(game)!), run, out _);
 
             Require(Update(), "No table was written");
             var first = File.ReadAllBytes(table);
@@ -144,14 +181,37 @@ internal static class ButtonPromptTests
             Require(Update() && File.ReadAllBytes(table).SequenceEqual(first), "A damaged table was kept");
             File.WriteAllBytes(table, first.Take(5000).ToArray());
             Require(Update() && File.ReadAllBytes(table).SequenceEqual(first), "A truncated table was kept");
+            var wrongCount = (byte[])first.Clone();
+            wrongCount[8] = 2;
+            File.WriteAllBytes(table, wrongCount);
+            Require(Update() && File.ReadAllBytes(table).SequenceEqual(first), "A table with a wrong count was kept");
             var source = Path.Combine(game, "prein", "ui", "gfx", "ui_buuton_ps5_cross.gnfp");
             File.SetLastWriteTimeUtc(source, new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
             reads = 0;
             Require(Update() && reads == 1, "Changed game files kept the old table");
 
-            void RemoveOutdated() => ButtonPrompts.RemoveOutdated(settings, UsLayout, () => PromptSource.FromDataFolder(game), run);
+            void RemoveOutdated() => ButtonPrompts.RemoveOutdated(Labels(), () => PromptSource.FromDataFolder(game), run);
             RemoveOutdated();
             Require(File.Exists(table), "A current table was removed");
+            settings.ShowKeysInPrompts = false;
+            RemoveOutdated();
+            Require(!File.Exists(table) && !Update() && !File.Exists(table), "The prompts were not turned off");
+            settings.ShowKeysInPrompts = true;
+
+            File.Delete(table);
+            var results = Enumerable.Range(0, 8).AsParallel().WithDegreeOfParallelism(8).Select(_ =>
+                ButtonPrompts.TryUpdate(Labels(), () => PromptSource.FromDataFolder(game), run, out var problem) ? "" : problem).ToList();
+            Require(results.All(problem => problem.Length == 0), "Two launchers got in each other's way: " + string.Join(", ", results));
+            Require(Directory.GetFiles(run).Length == 1, "Temporary files were left behind");
+
+            // The player gives Cross another key while the pictures are drawn.
+            var drawn = 0;
+            Require(ButtonPrompts.UpdateAsync(() => Labels(), () =>
+            {
+                if (drawn++ == 0) KeyBindings.Assign(settings, "Cross", 0, "P");
+                return PromptSource.FromDataFolder(game);
+            }, run, _ => { }).GetAwaiter().GetResult() && drawn == 2, "A key changed meanwhile was missed");
+            Require(File.ReadAllBytes(table).Skip(56 + cross.Length).Take(cross.Length).SequenceEqual(ButtonTexture.WithKey(cross, "P", null)), "The table shows the old key");
             KeyBindings.Assign(settings, "Cross", 0, null);
             KeyBindings.Assign(settings, "Cross", 1, null);
             RemoveOutdated();
@@ -162,12 +222,24 @@ internal static class ButtonPromptTests
             Require(archive.Read(files.Keys.Append(Folder + "missing.gnfp").ToList()).OrderBy(file => file.Key).Select(file => file.Value.Length)
                 .SequenceEqual(files.OrderBy(file => file.Key).Select(file => file.Value.Length)), "The textures were not read from the archive");
 
+            var loose = Path.Combine(root, "loose", "data");
+            var looseFiles = Path.Combine(loose, "prein", "ui", "gfx");
+            Directory.CreateDirectory(looseFiles);
+            var own = files[Folder + "ui_buuton_ps5_cross.gnfp"].Reverse().ToArray();
+            File.WriteAllBytes(Path.Combine(looseFiles, "ui_buuton_ps5_cross.gnfp"), own);
+            File.WriteAllBytes(Path.Combine(looseFiles, "nx_ui_btn_shapes_circle.gnfp"), new byte[10]);
+            var both = PromptSource.FirstOf(PromptSource.FromDataFolder(loose), null, archive)!;
+            var found = both.Read(files.Keys.ToList());
+            Require(found.Count == files.Count && found[Folder + "ui_buuton_ps5_cross.gnfp"].SequenceEqual(own) &&
+                found[Folder + "nx_ui_btn_shapes_circle.gnfp"].SequenceEqual(files[Folder + "nx_ui_btn_shapes_circle.gnfp"]), "A loose file hid the archive");
+            Require(both.Stamp.Contains(archive.Stamp) && PromptSource.FirstOf(null, null) == null, "A change of the archive would be missed");
+
             foreach (var broken in new Func<PromptSource?>[] { () => null, () => new("", _ => throw new InvalidDataException("damaged")) })
             {
-                Require(!ButtonPrompts.TryUpdate(settings, UsLayout, broken, run, out var error) && error.Length > 0 && !File.Exists(table), "A failure left a table");
+                Require(!ButtonPrompts.TryUpdate(Labels(), broken, run, out var error) && error.Length > 0 && !File.Exists(table), "A failure left a table");
                 File.WriteAllBytes(table, first);
             }
-            Require(!ButtonPrompts.TryUpdate(settings, UsLayout, () => new("", _ => new Dictionary<string, byte[]>()), run, out _), "A game without the textures got a table");
+            Require(!ButtonPrompts.TryUpdate(Labels(), () => new("", _ => new Dictionary<string, byte[]>()), run, out _), "A game without the textures got a table");
             Require(Directory.GetFiles(Path.GetDirectoryName(source)!).Length == files.Count && Directory.GetFiles(run).Length == 1, "Files were left behind");
         }
         finally

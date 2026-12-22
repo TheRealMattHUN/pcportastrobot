@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading.Tasks;
 using AstroHybrid.App.Models;
 using AstroHybrid.App.Services;
 using Xunit;
@@ -23,7 +24,7 @@ namespace AstroHybrid.App.Tests
         public void PicturesTableAndLabels() => ButtonPromptTests.Check();
 
         [Fact]
-        public void TheTableReachesTheGameAndDoesNotPrepareTheShadersAgain()
+        public async Task TheTableReachesTheGameAndDoesNotPrepareTheShadersAgain()
         {
             Directory.CreateDirectory(Path.Combine(_runHybrid, "PipelineLists"));
             File.WriteAllText(ShaderPrep.ListPath(_runHybrid), "list");
@@ -33,19 +34,44 @@ namespace AstroHybrid.App.Tests
             var environment = launcher.BuildEnvironmentVariables(new AppSettings(), null, null);
             ShaderPrep.MarkDone(_runHybrid, environment);
 
-            launcher.AddButtonPrompts(environment, new AppSettings(), UsLayout);
+            await launcher.AddButtonPromptsAsync(environment, new AppSettings(), () => UsLayout);
             Assert.Equal("prompts.bin", environment["ASTROHYBRID_PROMPTS"]);
             Assert.True(File.Exists(Path.Combine(_runHybrid, "prompts.bin")));
+            Assert.False(ShaderPrep.Needed(_runHybrid, environment));
+
+            await launcher.AddButtonPromptsAsync(environment, new AppSettings { ShowKeysInPrompts = false }, () => UsLayout);
+            Assert.Equal("0", environment["ASTROHYBRID_PROMPTS"]);
             Assert.False(ShaderPrep.Needed(_runHybrid, environment));
         }
 
         [Fact]
-        public void TheGameStartsWithoutATableWhenItsFilesAreMissing()
+        public async Task TheGameStartsWithoutATableWhenItsFilesAreMissing()
         {
             var launcher = new LauncherService(_root);
             var environment = launcher.BuildEnvironmentVariables(new AppSettings(), null, null);
-            launcher.AddButtonPrompts(environment, new AppSettings(), UsLayout);
-            Assert.False(environment.ContainsKey("ASTROHYBRID_PROMPTS"));
+            await launcher.AddButtonPromptsAsync(environment, new AppSettings(), () => UsLayout);
+            Assert.Equal("0", environment["ASTROHYBRID_PROMPTS"]);
+        }
+
+        [Fact]
+        public async Task NoPromptsWhenTheKeyFileCannotBeWritten()
+        {
+            ZArchiveFixture.Write(Path.Combine(_runHybrid, "app0.zar"), ButtonPromptTests.GameFiles(), compressed: true);
+            Directory.CreateDirectory(Path.Combine(_runHybrid, "keymap.txt"));
+            var environment = new Dictionary<string, string>();
+            await new LauncherService(_root).AddButtonPromptsAsync(environment, new AppSettings(), () => UsLayout);
+            Assert.Equal("0", environment["ASTROHYBRID_PROMPTS"]);
+        }
+
+        [Fact]
+        public void AStalledPackageReaderIsStopped()
+        {
+            var tool = Path.Combine(_root, "stalled.cmd");
+            File.WriteAllText(tool, "@echo off\r\n:again\r\ngoto again\r\n");
+            var package = Path.Combine(_root, "game.pkg");
+            File.WriteAllText(package, "");
+            var source = PromptFiles.FromPackage(package, TimeSpan.FromSeconds(1), tool);
+            Assert.Throws<TimeoutException>(() => source.Read(new[] { "data/a.gnfp" }));
         }
 
         [Fact]

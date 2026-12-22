@@ -60,8 +60,6 @@ namespace AstroHybrid.App.Services
             settings.LastLaunched = DateTime.Now;
             _settingsManager.Save(settings);
 
-            var keyboardLayout = WindowsKeyboard.ReadLayout();
-
             // Build environment variables from settings
             var launchSettings = new SettingsManager(_rootDirectory).Load();
             var selectedGpuName = hardware?.SelectedGpu?.Name;
@@ -78,7 +76,7 @@ namespace AstroHybrid.App.Services
                 if (!proceed) return 0;
             }
 
-            await Task.Run(() => AddButtonPrompts(envVars, launchSettings, keyboardLayout));
+            await AddButtonPromptsAsync(envVars, settings, WindowsKeyboard.ReadLayout);
 
             var psi = new ProcessStartInfo
             {
@@ -334,15 +332,27 @@ namespace AstroHybrid.App.Services
             }
         }
 
-        // Button pictures with the bound keys, unless the player uses a key file of their own.
-        internal void AddButtonPrompts(Dictionary<string, string> env, AppSettings settings, IReadOnlyDictionary<int, string> keyboardLayout)
+        // Button pictures with the bound keys, unless the player uses a key file of their own. The keys may have changed since
+        // the start began, so both files are written from the same ones here.
+        internal async Task AddButtonPromptsAsync(Dictionary<string, string> env, AppSettings settings, Func<IReadOnlyDictionary<int, string>> readLayout)
         {
-            if (Environment.GetEnvironmentVariable(ButtonPrompts.PathVariable) != null || !env.ContainsKey(KeyBindings.PathVariable)) return;
+            if (Environment.GetEnvironmentVariable(ButtonPrompts.PathVariable) != null || Environment.GetEnvironmentVariable(KeyBindings.PathVariable) != null) return;
             var runHybrid = Path.Combine(_rootDirectory, "Build", "RunHybrid");
-            if (ButtonPrompts.TryUpdate(settings, keyboardLayout, () => PromptFiles.Find(runHybrid), runHybrid, out var error))
-                env[ButtonPrompts.PathVariable] = ButtonPrompts.FileName;
-            else
-                AppendDebugLog(error);
+            var drawn = await ButtonPrompts.UpdateAsync(() => ButtonPrompts.Labels(settings, readLayout()), () => PromptFiles.Find(runHybrid), runHybrid, AppendDebugLog);
+            env[ButtonPrompts.PathVariable] = AddKeymap(env, settings) && drawn ? ButtonPrompts.FileName : "0";
+        }
+
+        // The keyboard and mouse bindings. The game runs in Build\RunHybrid, so its file name is enough.
+        private bool AddKeymap(Dictionary<string, string> env, AppSettings settings)
+        {
+            if (KeyBindings.TryWriteFile(settings, Path.Combine(_rootDirectory, "Build", "RunHybrid"), out var error))
+            {
+                env[KeyBindings.PathVariable] = KeyBindings.FileName;
+                return true;
+            }
+            env.Remove(KeyBindings.PathVariable);
+            AppendDebugLog(error);
+            return false;
         }
 
         internal static void AddDisplayEnvironment(Dictionary<string, string> env, AppSettings settings)
@@ -391,14 +401,7 @@ namespace AstroHybrid.App.Services
             // Window title
             env["ASTROHYBRID_WINDOW_TITLE"] = "Astro Bot";
 
-            // The keyboard and mouse bindings. The game runs in Build\RunHybrid, so its file name is enough.
-            if (Environment.GetEnvironmentVariable(KeyBindings.PathVariable) == null)
-            {
-                if (KeyBindings.TryWriteFile(settings, Path.Combine(_rootDirectory, "Build", "RunHybrid"), out var error))
-                    env[KeyBindings.PathVariable] = KeyBindings.FileName;
-                else
-                    AppendDebugLog(error);
-            }
+            if (Environment.GetEnvironmentVariable(KeyBindings.PathVariable) == null) AddKeymap(env, settings);
 
             // Game language (AnyPS5 console language number); Auto maps the Windows display language.
             int language = settings.Language >= 0 && settings.Language <= 30 ? settings.Language : WindowsLanguage();

@@ -213,9 +213,7 @@ public partial class MainWindow : Window
             }
         }
         _backend.SetStatus("Preparing the button prompts...", true);
-        var keyboardLayout = X11Keyboard.ReadLayout();
-        await Task.Run(() => _backend.WriteButtonPrompts(_settings, keyboardLayout));
-        _backend.StartGame(_settings);
+        _backend.StartGame(_settings, await _backend.WriteButtonPromptsAsync(_settings));
     }
 
     private void StopGame(object? sender, RoutedEventArgs e) => _backend.StopGame();

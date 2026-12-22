@@ -50,7 +50,7 @@ namespace AstroHybrid.App.ViewModels
             _mainViewModel.OnPropertyChanged(nameof(MainWindowViewModel.Settings));
             var runHybrid = Path.Combine(_mainViewModel.RootDirectory, "Build", "RunHybrid");
             KeyBindings.TryWriteFile(_mainViewModel.Settings, runHybrid, out _);
-            ButtonPrompts.RemoveOutdated(_mainViewModel.Settings, WindowsKeyboard.ReadLayout(), () => PromptFiles.Find(runHybrid), runHybrid);
+            ButtonPrompts.RemoveOutdated(ButtonPrompts.Labels(_mainViewModel.Settings, WindowsKeyboard.ReadLayout()), () => PromptFiles.Find(runHybrid), runHybrid);
         }
     }
 }

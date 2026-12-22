@@ -58,6 +58,7 @@ namespace AstroHybrid.App.Models
 
         [JsonPropertyName("mouseInvertY")]
         public bool MouseInvertY { get; set; }
+        public bool ShowKeysInPrompts { get; set; } = true;
 
         // Console language number (ANYPS5_LANGUAGE), or -1 to follow Windows.
         [JsonPropertyName("language")]

@@ -106,20 +106,25 @@ variable, with `0`, or with a table that is damaged or has another version, the 
 
 - **Table:** the launchers write `Build/RunHybrid/prompts.bin` before the game starts, from the textures in the player's
   own game. It holds each button texture as the game has it and a version with the key. They build it again when the keys,
-  the keyboard layout, the game files or the drawing code changed. `AstroHybrid.Input/Prompts` holds the format and the drawing.
+  the keyboard layout, the game files or the drawing code changed. A file that is missing from the loose dump comes from
+  `app0.zar` or the package. `AstroHybrid.Input/Prompts` holds the format and the drawing.
   The table contains game artwork, so never publish one.
-- **Upload:** the texture cache compares a 64 KB BC7 upload with the table and uploads the keyboard version in its place.
-  It never writes to the game's memory. After a change of device it uploads the pictures in use again.
-- **Device in use:** a bound key or mouse button, or a button of the controller. A stick or a trigger counts once it is pushed
-  past half its way. Moving the mouse, tilting the controller and touching its touchpad do not count. A game that starts
-  without a DualSense starts with the keys.
+- **Upload:** the texture cache compares the upload of a 64 KB BC7 texture with the table and uploads the keyboard version
+  in its place. It never writes to the game's memory. When the GPU wrote the image or its memory, or a readback is on its
+  way there, the game's own upload is used.
+- **Change of device:** after each flip, the images that show the other device's picture are uploaded again. An image that
+  was written or freed since its upload is left alone.
+- **Device in use:** a bound key or mouse button, or a button of the controller. A stick or a trigger counts once it
+  is pushed past half its way. Only the controller of player 1 counts. Moving the mouse, tilting the controller and
+  touching its touchpad do not count. A game that starts without a DualSense starts with the keys.
 
 These are test badges before and after, on the 3 mip levels that get a key. They are not the game's pictures.
 
 ![Test badges before and after](../docs/screenshots/button-prompts.png)
 
-The launchers leave the prompts off when `ASTROHYBRID_KEYMAP` names a player's own file, because the pictures would show
-the launcher's keys.
+The launchers pass `ASTROHYBRID_PROMPTS=0` when the player turned the prompts off or when the key file or the table could not
+be written. They draw nothing when `ASTROHYBRID_KEYMAP` names a player's own file, because the pictures would show the
+launcher's keys.
 
 ## AnyPS5 system libraries and relinker
 

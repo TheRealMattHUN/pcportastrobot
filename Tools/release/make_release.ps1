@@ -111,6 +111,8 @@ if ($fontFiles.Count -lt 20) { throw "fonts missing in $fonts (run Tools\release
 New-Item -ItemType Directory -Force (Join-Path $run 'anyps5-fonts') | Out-Null
 $fontFiles | Copy-Item -Destination (Join-Path $run 'anyps5-fonts')
 Get-ChildItem $fonts -Filter 'OFL-*.txt' | Copy-Item -Destination (Join-Path $stage 'licenses')
+# Selawik Bold, inside AstroHybrid.exe, draws the keys on the button prompts.
+Copy-Item (Join-Path $root 'AstroHybrid.App.Avalonia\Assets\Fonts\OFL-Selawik.txt') (Join-Path $stage 'licenses')
 
 # Readme for players.
 @"
@@ -138,8 +140,8 @@ Based on AstroHybrid by imnotsharingmyname: https://github.com/imnotsharingmynam
 Intel processors: setup converts the game's AMD-only instructions for you (updating from 1.0.2 or older:
 the app offers to convert the game again at its first start).
 
-Not affiliated with Sony Interactive Entertainment or Team ASOBI. The Noto fonts (SIL Open Font License) are
-redistributed under the licences in the licenses folder.
+Not affiliated with Sony Interactive Entertainment or Team ASOBI. The Noto fonts and Selawik (SIL Open
+Font License) are redistributed under the licences in the licenses folder.
 "@ | Set-Content -Encoding UTF8 (Join-Path $stage 'README.txt')
 
 # Guard: nothing from a game dump or a play session.

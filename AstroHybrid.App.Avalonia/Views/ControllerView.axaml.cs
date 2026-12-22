@@ -90,7 +90,7 @@ public partial class ControllerView : UserControl, IPageRefresh
     private void SaveKeyboard()
     {
         _backend.WriteKeyBindings(_settings);
-        _backend.RemoveOutdatedButtonPrompts(_settings, X11Keyboard.ReadLayout());
+        _backend.RemoveOutdatedButtonPrompts(_settings);
         try
         {
             _backend.SaveSettings(_settings);
