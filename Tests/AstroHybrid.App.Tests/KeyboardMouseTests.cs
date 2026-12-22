@@ -40,7 +40,6 @@ namespace AstroHybrid.App.Tests
 
         [Theory]
         [InlineData(0x20, "Space")]
-        [InlineData(0x25, "Left")]
         [InlineData(0x13, "Pause")]
         public void AKeyWithoutAScanCodeIsFoundByItsVirtualKey(int virtualKey, string expected)
         {

@@ -19,11 +19,15 @@ namespace AstroHybrid.App.Services
         internal static string? KeyName(int virtualKey, long lParam)
         {
             var scanCode = (int)(lParam >> 16) & 0x7F;
-            if ((lParam & ExtendedKey) != 0) scanCode |= 0xE000;
-            // Remapping software may send a key without a scan code.
-            if (scanCode is 0 or 0xE000) scanCode = (int)MapVirtualKeyEx((uint)virtualKey, KeyToScanCode, GetKeyboardLayout(0));
-            // Pause reports Num Lock's scan code without the extended flag, and its virtual key maps to 0xE11D.
-            if (scanCode is 0x45 or 0xE11D) scanCode = 0xE046;
+            if (scanCode == 0)
+            {
+                // Remapping software may send a key without a scan code.
+                scanCode = (int)MapVirtualKeyEx((uint)virtualKey, KeyToScanCode, GetKeyboardLayout(0));
+                if (scanCode == 0xE11D) scanCode = 0xE046;
+            }
+            else if ((lParam & ExtendedKey) != 0) scanCode |= 0xE000;
+            // Pause reports Num Lock's scan code without the extended flag.
+            else if (scanCode == 0x45) scanCode = 0xE046;
             return PhysicalKeys.NamesByScanCode.TryGetValue(scanCode, out var name) ? name : null;
         }
 
