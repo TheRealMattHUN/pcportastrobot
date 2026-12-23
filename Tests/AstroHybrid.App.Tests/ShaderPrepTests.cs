@@ -131,6 +131,7 @@ namespace AstroHybrid.App.Tests
                 "@rem test preset\r\nif not defined KYTY_UNIFORM_BUFFERS set \"KYTY_UNIFORM_BUFFERS=1\"\r\n" +
                 "if not defined KYTY_GPU_WIDTH set \"KYTY_GPU_WIDTH=640\"\r\n");
             File.WriteAllText(Path.Combine(runHybrid, "app0-aliases.txt"), "/app0/data=D:\\Dump\\data\r\n");
+            File.WriteAllText(Path.Combine(runHybrid, "keymap.txt"), "Cross=Space\r\n");
 
             var launcher = new LauncherService(install);
             var environment = launcher.ReadLaunchEnvironment(new Dictionary<string, string>
@@ -145,6 +146,7 @@ namespace AstroHybrid.App.Tests
             Assert.Equal("PPSA21567", environment["ASTROHYBRID_CACHE_TITLE_ID"]);
             Assert.Equal("astrohybrid_host.dll", environment["KYTY_GPU_HOST_MODULE"]);
             Assert.Equal("/app0/data=D:\\Dump\\data", environment["APS5_PATH_ALIASES"]);
+            Assert.Equal("keymap.txt", environment["ASTROHYBRID_KEYMAP"]);
             Assert.Equal(install + Path.DirectorySeparatorChar, environment["ROOT"]);
             Assert.False(environment.ContainsKey(ShaderPrep.PrintEnvironmentVariable));
             Assert.False(Directory.Exists(Path.Combine(install, "Logs")));   // returned before the game start

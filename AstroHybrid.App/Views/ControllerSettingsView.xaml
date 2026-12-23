@@ -4,15 +4,40 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:local="clr-namespace:AstroHybrid.App.Views"
+             xmlns:input="clr-namespace:AstroHybrid.Input"
              mc:Ignorable="d"
              d:DesignHeight="600" d:DesignWidth="800">
 
     <UserControl.Resources>
         <local:BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
+
+        <DataTemplate DataType="{x:Type input:KeyGroup}">
+            <StackPanel Margin="0,0,0,18">
+                <TextBlock Text="{Binding Name}" Style="{StaticResource MutedTextStyle}" FontWeight="SemiBold" Margin="0,0,0,2"/>
+                <ItemsControl ItemsSource="{Binding Rows}" Focusable="False"/>
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate DataType="{x:Type input:KeyRow}">
+            <Grid Margin="0,6,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.5*"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="8"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding Label}" Style="{StaticResource BodyTextStyle}" TextWrapping="Wrap"
+                           VerticalAlignment="Center" Margin="0,0,10,0"/>
+                <Button Grid.Column="1" DataContext="{Binding Main}" Content="{Binding Text}" Style="{StaticResource KeyBoxStyle}"
+                        AutomationProperties.Name="{Binding Description}" Click="KeyBox_Click"/>
+                <Button Grid.Column="3" DataContext="{Binding Second}" Content="{Binding Text}" Style="{StaticResource KeyBoxStyle}"
+                        AutomationProperties.Name="{Binding Description}" Click="KeyBox_Click"/>
+            </Grid>
+        </DataTemplate>
     </UserControl.Resources>
 
     <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="0,0,0,20">
+        <StackPanel Margin="0,0,8,20">
             <Border Style="{StaticResource CardStyle}" Margin="0,0,0,20">
                 <StackPanel>
                     <TextBlock Text="DualSense" Style="{StaticResource SectionHeaderStyle}"/>
@@ -64,6 +89,67 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardStyle}" DataContext="{Binding Keyboard}">
+                <StackPanel>
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Keyboard &amp; Mouse" Style="{StaticResource SectionHeaderStyle}" VerticalAlignment="Center"/>
+                        <Button Grid.Column="1" Content="Restore Defaults" Style="{StaticResource SecondaryButtonStyle}"
+                                IsEnabled="{Binding CanRestoreDefaults}" Click="RestoreDefaults_Click"/>
+                    </Grid>
+
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                        <TextBlock Text="Mouse sensitivity" Style="{StaticResource BodyTextStyle}" VerticalAlignment="Center" Width="150"/>
+                        <Slider Minimum="{x:Static input:KeyBindings.MinSensitivity}" Maximum="{x:Static input:KeyBindings.MaxSensitivity}"
+                                SmallChange="0.1" LargeChange="0.5" TickFrequency="0.1" IsSnapToTickEnabled="True" Width="240"
+                                Value="{Binding Sensitivity}" Style="{StaticResource ModernSliderStyle}" VerticalAlignment="Center"
+                                AutomationProperties.Name="Mouse sensitivity"/>
+                        <TextBlock Text="{Binding SensitivityText}" Style="{StaticResource BodyTextStyle}" VerticalAlignment="Center" Margin="14,0,0,0"/>
+                    </StackPanel>
+                    <CheckBox Content="Invert vertical camera movement" IsChecked="{Binding InvertY}"
+                              Style="{StaticResource ModernCheckBoxStyle}" HorizontalAlignment="Left" Margin="0,0,0,24"/>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="40"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <ItemsControl ItemsSource="{Binding LeftGroups}" Focusable="False"/>
+                        <ItemsControl Grid.Column="2" ItemsSource="{Binding RightGroups}" Focusable="False"/>
+                    </Grid>
+
+                    <!-- Open under the box that waits for a key. -->
+                    <Popup x:Name="KeyPrompt" Placement="Bottom" VerticalOffset="6" AllowsTransparency="True" PopupAnimation="Fade">
+                        <Border x:Name="KeyPromptPanel" Padding="14,12" CornerRadius="12" MaxWidth="400"
+                                Background="#FF0D1017" BorderBrush="#FF2B3446" BorderThickness="1">
+                            <StackPanel>
+                                <TextBlock Text="{Binding Hint}" TextWrapping="Wrap">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock" BasedOn="{StaticResource BodyTextStyle}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsRefused}" Value="True">
+                                                    <Setter Property="Foreground" Value="{StaticResource WarningBrush}"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <Button Content="Clear" Style="{StaticResource SecondaryButtonStyle}" MinHeight="30" Padding="14,0" Margin="0,0,8,0"
+                                            Focusable="False" IsEnabled="{Binding CanClear}" Click="ClearKey_Click"/>
+                                    <Button Content="Cancel" Style="{StaticResource SecondaryButtonStyle}" MinHeight="30" Padding="14,0"
+                                            Focusable="False" Click="CancelKey_Click"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </Popup>
                 </StackPanel>
             </Border>
         </StackPanel>

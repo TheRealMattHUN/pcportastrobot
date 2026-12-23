@@ -54,6 +54,7 @@ See [Docs/LINUX.md](Docs/LINUX.md).
 - Graphics card
 - Game language
 - DualSense speaker, and on Linux also wireless haptics
+- Keyboard and mouse keys, mouse sensitivity and vertical inversion
 - Audio output on Linux
 
 `F11` or `Alt+Enter` switches between window and fullscreen in the game. Adaptive triggers, haptics and motion are always on.
@@ -83,6 +84,12 @@ The keyboard and mouse always work, also next to a connected DualSense. The keys
 - The game takes the mouse when you click its window or press one of these keys. The click that takes the mouse does nothing else.
 - F7 frees the mouse and takes it back. Switching to another window also frees it.
 - The controller stays tilted while you hold the right button still. It returns to level when you let go.
+
+### Changing keys
+
+The Controller page of the launcher lists every control with a main and a second key. Click a box, then press the new key. For a mouse button, click the box with that button. A key that you give to another control leaves the old one. **Restore Defaults** undoes all your changes to the keys and the mouse.
+
+The launcher shows the keys as your keyboard layout names them. `F1`, `F2`, `F7`, `F8`, `F11` and `Alt+Enter` belong to the game window and cannot be chosen.
 
 ## Saves
 

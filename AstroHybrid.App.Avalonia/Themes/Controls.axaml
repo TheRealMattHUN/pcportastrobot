@@ -225,6 +225,86 @@
     </Style>
   </ControlTheme>
 
+  <!-- ============ Key box ============ -->
+  <!-- A key on the Controller page. The "listening" class marks the box that waits for a key. -->
+  <ControlTheme x:Key="KeyBox" TargetType="Button">
+    <Setter Property="Foreground" Value="#FFF5F7FA" />
+    <Setter Property="Background" Value="#FF0F1219" />
+    <Setter Property="BorderBrush" Value="#FF232A38" />
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="Height" Value="32" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border CornerRadius="10" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="1" Padding="6,0">
+          <ContentPresenter Margin="0,3,0,0" Content="{TemplateBinding Content}" TextBlock.TextTrimming="CharacterEllipsis"
+                            HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover">
+      <Setter Property="BorderBrush" Value="#FF3A86FF" />
+    </Style>
+    <Style Selector="^:focus-visible">
+      <Setter Property="BorderBrush" Value="#FF3A86FF" />
+    </Style>
+    <Style Selector="^.listening">
+      <Setter Property="Background" Value="#331F6FFF" />
+      <Setter Property="BorderBrush" Value="#FF3A86FF" />
+      <Setter Property="Foreground" Value="#FF6FA6FF" />
+    </Style>
+  </ControlTheme>
+
+  <!-- ============ Slider ============ -->
+  <ControlTheme x:Key="SliderKnob" TargetType="Thumb">
+    <Setter Property="Background" Value="White" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Ellipse Width="16" Height="16" Fill="{TemplateBinding Background}" />
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover">
+      <Setter Property="Background" Value="#FFC9DCFF" />
+    </Style>
+  </ControlTheme>
+
+  <ControlTheme x:Key="SliderFill" TargetType="RepeatButton">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Panel Background="Transparent">
+          <Border Height="4" CornerRadius="2" Background="{TemplateBinding Background}" VerticalAlignment="Center" />
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+
+  <ControlTheme x:Key="{x:Type Slider}" TargetType="Slider">
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Panel Background="Transparent" MinHeight="22">
+          <Border Height="4" CornerRadius="2" Background="#FF1A1F29" VerticalAlignment="Center" />
+          <Track x:Name="PART_Track" Orientation="Horizontal" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+                 Value="{TemplateBinding Value, Mode=TwoWay}">
+            <Track.DecreaseButton>
+              <RepeatButton x:Name="PART_DecreaseButton" Theme="{StaticResource SliderFill}" Background="#FF1F6FFF" />
+            </Track.DecreaseButton>
+            <Track.IncreaseButton>
+              <RepeatButton x:Name="PART_IncreaseButton" Theme="{StaticResource SliderFill}" />
+            </Track.IncreaseButton>
+            <Thumb Theme="{StaticResource SliderKnob}" />
+          </Track>
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+
   <!-- ============ Toggle switch ============ -->
   <ControlTheme x:Key="{x:Type CheckBox}" TargetType="CheckBox">
     <Setter Property="Foreground" Value="#FFE6EAF0" />

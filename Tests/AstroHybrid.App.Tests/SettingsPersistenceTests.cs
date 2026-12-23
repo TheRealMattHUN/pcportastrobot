@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using AstroHybrid.App.Models;
 using AstroHybrid.App.Services;
+using AstroHybrid.Input;
 using Xunit;
 
 namespace AstroHybrid.App.Tests
@@ -27,11 +28,32 @@ namespace AstroHybrid.App.Tests
             Assert.Equal(1, settings.Gpu);
             Assert.Equal(@"D:\Dump", settings.GameDumpPath);
             Assert.True(settings.FirstRunComplete);
+            Assert.Equal(1.5, settings.MouseSensitivity);
+            Assert.Equal(new[] { "Space", null }, KeyBindings.Effective(settings)["Cross"]);
 
             manager.Save(settings);
             var saved = File.ReadAllText(manager.GetSettingsPath());
             Assert.DoesNotContain("cheatNoClip", saved);
             Assert.Contains("\"size\": 9", saved);
+        }
+
+        [Fact]
+        public void KeyBindingsAreSavedAndMissingOnesAreTheDefaults()
+        {
+            WriteSettings(@"{ ""size"": 9, ""language"": 2 }");
+            var manager = new SettingsManager(_root);
+            var settings = manager.Load();
+            Assert.Null(settings.KeyBindings);
+            Assert.Equal(new[] { "Space", "Return" }, KeyBindings.Effective(settings)["Cross"]);
+
+            KeyBindings.Assign(settings, "Shake", 1, "Mouse:X2");
+            settings.MouseInvertY = true;
+            manager.Save(settings);
+            var loaded = new SettingsManager(_root).Load();
+            Assert.Equal(new[] { "R", "Mouse:X2" }, Assert.Single(loaded.KeyBindings!).Value);
+            Assert.True(loaded.MouseInvertY);
+            Assert.Null(loaded.MouseSensitivity);
+            Assert.Equal(2, loaded.Language);
         }
 
         [Theory]

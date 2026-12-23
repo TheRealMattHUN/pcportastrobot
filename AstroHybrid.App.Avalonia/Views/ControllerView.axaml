@@ -1,9 +1,30 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:services="using:AstroHybrid.App.Avalonia.Services"
+             xmlns:input="using:AstroHybrid.Input"
+             xmlns:automation="using:Avalonia.Automation"
              x:Class="AstroHybrid.App.Avalonia.Views.ControllerView">
+  <UserControl.DataTemplates>
+    <DataTemplate x:DataType="input:KeyGroup">
+      <StackPanel Margin="0,0,0,18">
+        <TextBlock Text="{Binding Name}" Classes="muted" FontWeight="SemiBold" Margin="0,0,0,2" />
+        <ItemsControl ItemsSource="{Binding Rows}" Focusable="False" />
+      </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate x:DataType="input:KeyRow">
+      <Grid ColumnDefinitions="1.5*,*,8,*" Margin="0,6,0,0">
+        <TextBlock Text="{Binding Label}" Classes="body" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0" />
+        <Button Grid.Column="1" DataContext="{Binding Main}" Content="{Binding Text}" Theme="{StaticResource KeyBox}" Classes.listening="{Binding IsListening}"
+                automation:AutomationProperties.Name="{Binding Description}" Click="OnKeyBoxClicked" />
+        <Button Grid.Column="3" DataContext="{Binding Second}" Content="{Binding Text}" Theme="{StaticResource KeyBox}" Classes.listening="{Binding IsListening}"
+                automation:AutomationProperties.Name="{Binding Description}" Click="OnKeyBoxClicked" />
+      </Grid>
+    </DataTemplate>
+  </UserControl.DataTemplates>
+
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-    <StackPanel Margin="0,0,0,20">
+    <StackPanel Margin="0,0,8,20">
       <Border Classes="card">
         <StackPanel>
           <TextBlock Text="DualSense" Classes="display section" />
@@ -41,6 +62,52 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
+        </StackPanel>
+      </Border>
+
+      <Border x:Name="KeyboardCard" Classes="card" Margin="0" x:DataType="input:KeyBindingEditor">
+        <StackPanel>
+          <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,12">
+            <TextBlock Text="Keyboard &amp; Mouse" Classes="display section" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Theme="{StaticResource SecondaryButton}" Content="Restore Defaults"
+                    IsEnabled="{Binding CanRestoreDefaults}" Click="OnRestoreDefaults" />
+          </Grid>
+
+          <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+            <TextBlock Text="Mouse sensitivity" Classes="body" VerticalAlignment="Center" Width="150" />
+            <Slider Minimum="{x:Static input:KeyBindings.MinSensitivity}" Maximum="{x:Static input:KeyBindings.MaxSensitivity}"
+                    SmallChange="0.1" LargeChange="0.5" TickFrequency="0.1" IsSnapToTickEnabled="True" Width="240"
+                    Value="{Binding Sensitivity}" VerticalAlignment="Center" automation:AutomationProperties.Name="Mouse sensitivity" />
+            <TextBlock Text="{Binding SensitivityText}" Classes="body" VerticalAlignment="Center" Margin="14,0,0,0" />
+          </StackPanel>
+          <CheckBox Content="Invert vertical camera movement" IsChecked="{Binding InvertY}" HorizontalAlignment="Left" Margin="0,0,0,24" />
+
+          <Grid ColumnDefinitions="*,40,*">
+            <ItemsControl ItemsSource="{Binding LeftGroups}" Focusable="False" />
+            <ItemsControl Grid.Column="2" ItemsSource="{Binding RightGroups}" Focusable="False" />
+          </Grid>
+
+          <!-- Open under the box that waits for a key. -->
+          <Popup x:Name="KeyPrompt" Placement="BottomEdgeAlignedLeft" VerticalOffset="6">
+            <Border x:Name="KeyPromptPanel" Padding="14,12" CornerRadius="12" MaxWidth="400" TextElement.FontFamily="{StaticResource AppFont}"
+                    Background="#FF0D1017" BorderBrush="#FF2B3446" BorderThickness="1">
+              <StackPanel>
+                <TextBlock Text="{Binding Hint}" Classes="body" Classes.refused="{Binding IsRefused}" TextWrapping="Wrap">
+                  <TextBlock.Styles>
+                    <Style Selector="TextBlock.refused">
+                      <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
+                    </Style>
+                  </TextBlock.Styles>
+                </TextBlock>
+                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,10,0,0">
+                  <Button Content="Clear" Theme="{StaticResource SecondaryButton}" MinHeight="30" Padding="14,0" Focusable="False"
+                          IsEnabled="{Binding CanClear}" Click="OnClearKey" />
+                  <Button Content="Cancel" Theme="{StaticResource SecondaryButton}" MinHeight="30" Padding="14,0" Focusable="False"
+                          Click="OnCancelKey" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+          </Popup>
         </StackPanel>
       </Border>
     </StackPanel>

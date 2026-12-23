@@ -305,6 +305,9 @@ def launch_environment(args: argparse.Namespace) -> dict[str, str]:
         # Run Kyty's upload DMA on an async compute queue (Linux patch 0009): RADV exposes no
         # transfer-only queue, so it was off on AMD. ~+7% at 4K. KYTY_UPLOAD_DMA_COMPUTE=0 (or --env) opts out.
         env.setdefault("KYTY_UPLOAD_DMA_COMPUTE", "1")
+        # The keyboard and mouse bindings, which the launcher writes. The game runs in this folder.
+        if (RUN_HYBRID / "keymap.txt").is_file():
+            env.setdefault("ASTROHYBRID_KEYMAP", "keymap.txt")
         # Kyty's settings file only fills what nothing above and no one else set. ASTROHYBRID_KYTY_PRESET=0 leaves it out.
         if dict(args.env).get("ASTROHYBRID_KYTY_PRESET", env.get("ASTROHYBRID_KYTY_PRESET")) != "0":
             for name, value in kyty_settings().items():

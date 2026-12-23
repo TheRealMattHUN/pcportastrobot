@@ -11,6 +11,7 @@ CheckRunArguments();
 CheckFullVersionSettings();
 CheckDualSenseDetection();
 DisplaySizeTests.Check();
+KeyBindingTests.Check();
 if (!OperatingSystem.IsLinux())
 {
     Console.WriteLine("Settings and argument checks passed. Process lifecycle checks require Linux.");
@@ -25,7 +26,7 @@ try
     Directory.CreateDirectory(Path.Combine(backend.HybridDirectory, "libs"));
     foreach (var name in new[] { "AstroBot", "libs/kyty_gpu.so", "libs/libAstroHybridHost.prx" })
         File.WriteAllText(Path.Combine(backend.HybridDirectory, name), "");
-    var settings = new AppSettings { GamePath = root, DirectAudio = false };
+    var settings = new AppSettings { GamePath = root, DirectAudio = false, MouseSensitivity = 2 };
     File.WriteAllText(backend.Script, """
 import sys
 import threading
@@ -67,6 +68,8 @@ b.join()
         "Incorrect game exit state: " + backend.StatusMessage);
     Require(states.SequenceEqual(new[] { true, false }), "Invalid game state transition");
     Require(output.Contains("final stdout") && output.Contains("final stderr"), "Final process output was lost");
+    Require(File.ReadLines(Path.Combine(backend.HybridDirectory, "keymap.txt")).Contains("MouseSensitivity=2.0"),
+        "The key bindings were not written before the game started");
     CheckSupportLogs(backend);
 
     var result = await backend.CheckAsync(root).WaitAsync(TimeSpan.FromSeconds(10));

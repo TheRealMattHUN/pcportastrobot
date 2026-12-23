@@ -102,7 +102,7 @@
                                      Command="{Binding NavigateCommand}" CommandParameter="GraphicsSettings">
                             <Path Style="{StaticResource RailIcon}" Data="M3,5 L21,5 L21,16 L3,16 Z M8,20 L16,20 M12,16 L12,20 M7,12 L10,9 L13,11.5 L17,8"/>
                         </RadioButton>
-                        <RadioButton Style="{StaticResource NavButtonStyle}" ToolTip="Controller" Margin="0,10,0,0"
+                        <RadioButton Style="{StaticResource NavButtonStyle}" ToolTip="Controller, keyboard and mouse" Margin="0,10,0,0"
                                      IsChecked="{Binding CurrentPage, Converter={StaticResource EnumToBoolConverter}, ConverterParameter=ControllerSettings}"
                                      Command="{Binding NavigateCommand}" CommandParameter="ControllerSettings">
                             <Path Style="{StaticResource RailIcon}" Width="22"
