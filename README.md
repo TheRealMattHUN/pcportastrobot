@@ -10,7 +10,7 @@ This is a reduced version of [AstroHybrid by imnotsharingmyname](https://github.
 
 - The game runs with its original timing at 60 Hz. If your PC cannot hold 60 FPS, the game slows down.
 - The game renders with its original lighting and its own dynamic resolution and upscaling, at 16:9.
-- It is played with a DualSense or DualSense Edge. The game cannot be played with a keyboard, a mouse or other controllers.
+- It is played with a DualSense or DualSense Edge, or with [keyboard and mouse](#keyboard-and-mouse). Other controllers do not work.
 - There are no upscalers, frame generation, frame limits, overlays, cheats, trophy pages, mods or updater.
 
 The stability patches the game needs on a PC are kept. They enlarge its command buffers, guard against null copies and add graphics memory.
@@ -54,9 +54,44 @@ See [Docs/LINUX.md](Docs/LINUX.md).
 - Graphics card
 - Game language
 - DualSense speaker, and on Linux also wireless haptics
+- Keyboard and mouse keys, mouse sensitivity and vertical inversion
 - Audio output on Linux
 
 `F11` or `Alt+Enter` switches between window and fullscreen in the game. Adaptive triggers, haptics and motion are always on.
+
+## Keyboard and mouse
+
+The keyboard and mouse always work, also next to a connected DualSense. The keys go by their position, so WASD stays in place on other keyboard layouts.
+
+| Action | Keys |
+|---|---|
+| Move | W A S D |
+| Camera | Mouse |
+| Jump, hover, confirm (Cross) | Space, Enter |
+| Punch, spin, interact (Square) | Left click |
+| Call the bots (Triangle) | F |
+| Back (Circle) | Left Ctrl, Backspace |
+| Left and right hand (L2, R2) | Q, E |
+| L1, R1 | Z, C |
+| L3, R3 | Left Shift, middle click |
+| Pause (Options) | Escape, Tab |
+| D-pad | Arrow keys, and G for down |
+| Press the touchpad | T |
+| Swipe the touchpad | I J K L |
+| Tilt the controller | Hold right click and move the mouse |
+| Shake the controller | Hold R |
+
+- The game takes the mouse when you click its window or press one of these keys. The click that takes the mouse does nothing else.
+- F7 frees the mouse and takes it back. Switching to another window also frees it.
+- The controller stays tilted while you hold the right button still. It returns to level when you let go.
+
+### Changing keys
+
+The Controller page of the launcher lists every control with a main and a second key. Click a box, then press the new key. For a mouse button, click the box with that button. A key that you give to another control leaves the old one. **Restore Defaults** undoes all your changes to the keys and the mouse.
+
+The launcher shows the keys as your keyboard layout names them. `F1`, `F2`, `F7`, `F8`, `F11` and `Alt+Enter` belong to the game window and cannot be chosen.
+
+## Saves
 
 Your saves are in `Build/RunHybrid/_sd_mem`. Repairing, rebuilding or removing the game does not touch them.
 

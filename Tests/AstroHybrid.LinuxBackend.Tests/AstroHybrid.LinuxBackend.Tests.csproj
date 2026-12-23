@@ -7,5 +7,9 @@
   <ItemGroup>
     <Compile Include="../../AstroHybrid.App.Avalonia/Services/Backend.cs" Link="Backend.cs" />
     <Compile Include="../../AstroHybrid.App.Avalonia/Services/DisplaySizes.cs" Link="DisplaySizes.cs" />
+    <Compile Include="../../AstroHybrid.App.Avalonia/Services/X11Keyboard.cs" Link="X11Keyboard.cs" />
+    <Compile Include="../../AstroHybrid.Input/*.cs" LinkBase="Input" />
+    <None Include="sdl-scancodes.txt" CopyToOutputDirectory="PreserveNewest" />
+    <PackageReference Include="Avalonia" Version="11.3.23" />
   </ItemGroup>
 </Project>

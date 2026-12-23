@@ -135,6 +135,16 @@ starts the game without them.
 
 "Uninstall AstroHybrid" on the Installation page keeps your saves in `Build/RunHybrid/_sd_mem`.
 
+The game is played with a DualSense, or with the [keyboard and mouse](../README.md#keyboard-and-mouse).
+You can change the keys on the Controller page. The launcher writes them to `Build/RunHybrid/keymap.txt` when you change
+one and at every start of the game, and `astrohybrid.py run --hybrid` gives that file to the game, also from a terminal.
+
+`--env ASTROHYBRID_KEYMAP <file>` starts it with your own keys. [Source/README.md](../Source/README.md#keyboard-and-mouse)
+describes the file.
+
+If your desktop does not let the game capture the mouse, the camera stops when the cursor reaches the edge of the
+screen. You can bind keys for the camera in the launcher.
+
 ## Troubleshooting
 
 - `kyty_gpu.so ... cannot allocate memory in static TLS block`: libkernel loads

@@ -1,0 +1,162 @@
+# Windows scan code and scancode name from SDL's scancodes_windows.h and SDL_keymap.c, at the commit Kyty pins
+# (fa2c02bb6e21974a89ea9824bc53c9932abe5f9c, zlib license).
+1	Escape
+2	1
+3	2
+4	3
+5	4
+6	5
+7	6
+8	7
+9	8
+A	9
+B	0
+C	-
+D	=
+E	Backspace
+F	Tab
+10	Q
+11	W
+12	E
+13	R
+14	T
+15	Y
+16	U
+17	I
+18	O
+19	P
+1A	[
+1B	]
+1C	Return
+1D	Left Ctrl
+1E	A
+1F	S
+20	D
+21	F
+22	G
+23	H
+24	J
+25	K
+26	L
+27	;
+28	'
+29	`
+2A	Left Shift
+2B	\
+2C	Z
+2D	X
+2E	C
+2F	V
+30	B
+31	N
+32	M
+33	,
+34	.
+35	/
+36	Right Shift
+37	Keypad *
+38	Left Alt
+39	Space
+3A	CapsLock
+3B	F1
+3C	F2
+3D	F3
+3E	F4
+3F	F5
+40	F6
+41	F7
+42	F8
+43	F9
+44	F10
+45	Numlock
+46	ScrollLock
+47	Keypad 7
+48	Keypad 8
+49	Keypad 9
+4A	Keypad -
+4B	Keypad 4
+4C	Keypad 5
+4D	Keypad 6
+4E	Keypad +
+4F	Keypad 1
+50	Keypad 2
+51	Keypad 3
+52	Keypad 0
+53	Keypad .
+56	NonUSBackslash
+57	F11
+58	F12
+59	Keypad =
+5C	International 6
+64	F13
+65	F14
+66	F15
+67	F16
+68	F17
+69	F18
+6A	F19
+6B	F20
+6C	F21
+6D	F22
+6E	F23
+70	International 2
+71	Language 2
+72	Language 1
+73	International 1
+76	F24
+77	Language 4
+78	Language 3
+79	International 4
+7B	International 5
+7D	International 3
+7E	Keypad ,
+E007	Again
+E008	Undo
+E00A	Paste
+E010	MediaTrackPrevious
+E017	Cut
+E018	Copy
+E019	MediaTrackNext
+E01C	Keypad Enter
+E01D	Right Ctrl
+E020	Mute
+E022	MediaPlayPause
+E024	MediaStop
+E02C	Eject
+E02E	VolumeDown
+E030	VolumeUp
+E032	AC Home
+E035	Keypad /
+E037	PrintScreen
+E038	Right Alt
+E03B	Help
+E03E	AC New
+E03F	AC Open
+E040	AC Close
+E045	Numlock
+E046	Pause
+E047	Home
+E048	Up
+E049	PageUp
+E04B	Left
+E04D	Right
+E04F	End
+E050	Down
+E051	PageDown
+E052	Insert
+E053	Delete
+E057	AC Save
+E058	AC Print
+E05B	Left GUI
+E05C	Right GUI
+E05D	Application
+E05E	Power
+E05F	Sleep
+E063	Wake
+E065	AC Search
+E066	AC Bookmarks
+E067	AC Refresh
+E068	AC Stop
+E069	AC Forward
+E06A	AC Back
+E06D	MediaSelect

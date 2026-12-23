@@ -11,10 +11,11 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using AstroHybrid.Input;
 
 namespace AstroHybrid.App.Avalonia.Services;
 
-public sealed class AppSettings
+public sealed class AppSettings : IKeyboardMouseSettings
 {
     public string GamePath { get; set; } = "";
     public int Width { get; set; } = 1920;
@@ -26,6 +27,9 @@ public sealed class AppSettings
     public string AudioSink { get; set; } = "";
     public bool DsWirelessSpeaker { get; set; }
     public bool DsWirelessHaptics { get; set; }
+    public Dictionary<string, string?[]>? KeyBindings { get; set; }
+    public double? MouseSensitivity { get; set; }
+    public bool MouseInvertY { get; set; }
 
     /// <summary>Settings files from the full launcher can hold a 21:9 size; the game renders 16:9.</summary>
     internal void NormalizeResolution()
@@ -286,6 +290,8 @@ public sealed class Backend
             return;
         }
 
+        WriteKeyBindings(settings);
+
         var start = new ProcessStartInfo(Python)
         {
             WorkingDirectory = Root,
@@ -327,6 +333,15 @@ public sealed class Backend
             process.Dispose();
             SetStatus($"Launch failed: {exception.Message}");
             GameRunningChanged?.Invoke(false);
+        }
+    }
+
+    // astrohybrid.py gives the file to the game, also when it is started from a terminal.
+    public void WriteKeyBindings(AppSettings settings)
+    {
+        if (!KeyBindings.TryWriteFile(settings, HybridDirectory, out var error) && HybridReady)
+        {
+            Emit(error);
         }
     }
 

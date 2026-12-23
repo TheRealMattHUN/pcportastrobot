@@ -59,6 +59,21 @@ class ShaderPrepTests(unittest.TestCase):
         (self.run_dir / "libs" / "kyty_gpu.so").write_text("newer")
         self.assertEqual(self.prepare("--check"), launcher.NEEDS_PREPARING)
 
+    def test_key_bindings_reach_the_game_without_preparing_again(self):
+        def play(user):
+            with patch.object(os, "execve") as start, patch.object(os, "chdir"), patch.dict(os.environ, user), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                launcher.main(["run", "--hybrid"])
+            return start.call_args.args[2].get("ASTROHYBRID_KEYMAP")
+        self.assertIsNone(play({}))
+        self.prepare()
+        for bindings in ("Cross=Space", "Cross=F"):
+            (self.run_dir / "keymap.txt").write_text(bindings)
+            self.assertEqual(self.prepare("--check"), 0)
+            self.assertEqual(play({}), "keymap.txt")
+            self.assertEqual(self.prepare("--check"), 0)
+        self.assertEqual(play({"ASTROHYBRID_KEYMAP": "/mine.txt"}), "/mine.txt")
+
     def test_a_driver_update_prepares_again(self):
         driver = self.run_dir / "driver.so"
         driver.write_text("old")

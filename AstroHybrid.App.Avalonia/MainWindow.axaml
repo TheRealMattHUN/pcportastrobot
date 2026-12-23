@@ -46,7 +46,7 @@
                 <Path Classes="icon" Data="{StaticResource IconGraphics}" />
               </RadioButton>
               <RadioButton x:Name="NavController" Theme="{StaticResource NavButton}" GroupName="Nav" Click="ShowController"
-                           ToolTip.Tip="Controller" automation:AutomationProperties.Name="Controller">
+                           ToolTip.Tip="Controller, keyboard and mouse" automation:AutomationProperties.Name="Controller, keyboard and mouse">
                 <Path Classes="icon" Width="20.3" Data="{StaticResource IconController}" />
               </RadioButton>
               <RadioButton x:Name="NavInstallation" Theme="{StaticResource NavButton}" GroupName="Nav" Click="ShowInstallation"
