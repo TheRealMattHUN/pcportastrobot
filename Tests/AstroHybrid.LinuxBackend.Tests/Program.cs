@@ -82,7 +82,18 @@ b.join()
     Require(output.Contains("final stdout") && output.Contains("final stderr"), "Final process output was lost");
     Require(File.ReadLines(Path.Combine(backend.HybridDirectory, "keymap.txt")).Contains("MouseSensitivity=2.0"),
         "The key bindings were not written before the game started");
+    Require(!output.Any(line => line.Contains(KeyBindings.PathVariable)), "The keys just written were not used");
     CheckSupportLogs(backend);
+
+    var keymap = Path.Combine(backend.HybridDirectory, KeyBindings.FileName);
+    File.Delete(keymap);
+    Directory.CreateDirectory(keymap);
+    exited = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+    backend.StartGame(settings, keysInPrompts: true);
+    await exited.Task.WaitAsync(TimeSpan.FromSeconds(10));
+    Directory.Delete(keymap);
+    Require(output.Any(line => line.EndsWith("--env ASTROHYBRID_KEYMAP  --env ASTROHYBRID_PROMPTS 0")),
+        "The game was not told to use its default keys and buttons after the key bindings could not be written");
 
     var result = await backend.CheckAsync(root).WaitAsync(TimeSpan.FromSeconds(10));
     var lines = result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries);

@@ -345,12 +345,16 @@ namespace AstroHybrid.App.Services
         // The keyboard and mouse bindings. The game runs in Build\RunHybrid, so its file name is enough.
         private bool AddKeymap(Dictionary<string, string> env, AppSettings settings)
         {
-            if (KeyBindings.TryWriteFile(settings, Path.Combine(_rootDirectory, "Build", "RunHybrid"), out var error))
+            var folder = Path.Combine(_rootDirectory, "Build", "RunHybrid");
+            if (KeyBindings.TryWriteFile(settings, folder, out var error))
             {
                 env[KeyBindings.PathVariable] = KeyBindings.FileName;
                 return true;
             }
-            env.Remove(KeyBindings.PathVariable);
+            // Run-AstroHybrid.bat gives an old file that could not be removed to the game unless the variable is set, and to
+            // a batch file an empty variable is not set. No file has this name, so the game uses its default keys.
+            if (File.Exists(Path.Combine(folder, KeyBindings.FileName))) env[KeyBindings.PathVariable] = "0";
+            else env.Remove(KeyBindings.PathVariable);
             AppendDebugLog(error);
             return false;
         }

@@ -60,10 +60,10 @@ class ShaderPrepTests(unittest.TestCase):
         self.assertEqual(self.prepare("--check"), launcher.NEEDS_PREPARING)
 
     def test_key_bindings_reach_the_game_without_preparing_again(self):
-        def play(user):
+        def play(user, *arguments):
             with patch.object(os, "execve") as start, patch.object(os, "chdir"), patch.dict(os.environ, user), \
                     contextlib.redirect_stdout(io.StringIO()):
-                launcher.main(["run", "--hybrid"])
+                launcher.main(["run", "--hybrid", *arguments])
             return start.call_args.args[2].get("ASTROHYBRID_KEYMAP")
         self.assertIsNone(play({}))
         self.prepare()
@@ -73,6 +73,8 @@ class ShaderPrepTests(unittest.TestCase):
             self.assertEqual(play({}), "keymap.txt")
             self.assertEqual(self.prepare("--check"), 0)
         self.assertEqual(play({"ASTROHYBRID_KEYMAP": "/mine.txt"}), "/mine.txt")
+        # The launcher could not write the file.
+        self.assertEqual(play({}, "--env", "ASTROHYBRID_KEYMAP", ""), "")
 
     def test_button_prompts_go_with_the_launchers_key_bindings(self):
         self.prepare()
@@ -90,6 +92,7 @@ class ShaderPrepTests(unittest.TestCase):
         self.assertEqual(play({"ASTROHYBRID_PROMPTS": "0"}), "0")
         self.assertIsNone(play({"ASTROHYBRID_KEYMAP": "/mine.txt"}))
         self.assertIsNone(play({}, "--env", "ASTROHYBRID_KEYMAP", "/mine.txt"))
+        self.assertIsNone(play({}, "--env", "ASTROHYBRID_KEYMAP", ""))
 
     def test_a_driver_update_prepares_again(self):
         driver = self.run_dir / "driver.so"

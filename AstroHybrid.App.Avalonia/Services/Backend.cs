@@ -293,7 +293,8 @@ public sealed class Backend
             return;
         }
 
-        keysInPrompts &= WriteKeyBindings(settings);
+        var keysWritten = WriteKeyBindings(settings);
+        keysInPrompts &= keysWritten;
 
         var start = new ProcessStartInfo(Python)
         {
@@ -307,6 +308,11 @@ public sealed class Backend
         foreach (var argument in RunArguments(settings))
         {
             start.ArgumentList.Add(argument);
+        }
+        // Empty means the default keys. Without it, astrohybrid.py gives an old file that could not be removed to the game.
+        if (!keysWritten && Environment.GetEnvironmentVariable(KeyBindings.PathVariable) is null)
+        {
+            foreach (var argument in new[] { "--env", KeyBindings.PathVariable, "" }) start.ArgumentList.Add(argument);
         }
         if (!keysInPrompts && Environment.GetEnvironmentVariable(ButtonPrompts.PathVariable) is null)
         {

@@ -9,10 +9,14 @@ Content-Transfer-Encoding: 8bit
 While the player uses the keyboard or the mouse, the game's button pictures show the bound keys. After DualSense
 input they turn back. ASTROHYBRID_PROMPTS names a table the launcher writes, with the bytes of each button texture and
 of a version with the key drawn in. The texture cache recognises those textures by their guest bytes when it uploads
-them, and uploads the version for the device used last. It keeps a list of the images that hold one. After a flip it
-uploads those again that show the other device, unless the image was written since or the GPU owns its memory.
+them.
 
-Guest memory is only read. Without the table the cost is one comparison per upload.
+The keyboard version goes into an image of its own, with no guest address. FindTexture gives its view to a shader that
+samples a recognised image, while the keyboard is in use and nothing wrote to that image since the upload. The game's
+image always holds the game's bytes, so what the GPU writes to it, copies from it or reads back never holds a key.
+A change of device takes effect after a flip. Each keyboard version is uploaded once, the first time it is shown.
+
+Guest memory is only read. Without the table the cost is a few comparisons.
 
 The table and the way to recognise the textures follow Mücahit Püren's patch in the original port, which wrote the
 pictures into guest memory instead.
@@ -21,16 +25,18 @@ pictures into guest memory instead.
  src/graphics/guest_gpu/graphicsRun.cpp        |   6 +-
  .../host_gpu/renderer/cache/bufferCache.cpp   |   8 +
  .../host_gpu/renderer/cache/bufferCache.h     |   1 +
- .../host_gpu/renderer/cache/buttonPrompts.cpp | 229 ++++++++++++++++++
- .../host_gpu/renderer/cache/buttonPrompts.h   |  73 ++++++
- .../host_gpu/renderer/cache/textureCache.cpp  |  85 ++++++-
- .../host_gpu/renderer/cache/textureCache.h    |   6 +
+ .../host_gpu/renderer/cache/buttonPrompts.cpp | 204 ++++++++++++++++++
+ .../host_gpu/renderer/cache/buttonPrompts.h   |  54 +++++
+ .../host_gpu/renderer/cache/textureCache.cpp  |  78 +++++++
+ .../host_gpu/renderer/cache/textureCache.h    |   7 +
+ src/graphics/host_gpu/renderer/image/image.h  |   2 +
+ .../renderer/pipeline/textureBindingMemo.cpp  |   4 +
  .../presentation/window/hostInput.cpp         |  21 ++
  src/graphics/presentation/window/hostInput.h  |   3 +
  src/graphics/presentation/window/window.cpp   |   2 +-
- tests/ButtonPromptsTests.cpp                  | 189 +++++++++++++++
+ tests/ButtonPromptsTests.cpp                  | 146 +++++++++++++
  tests/HostInputTests.cpp                      |  55 +++++
- 13 files changed, 682 insertions(+), 8 deletions(-)
+ 15 files changed, 600 insertions(+), 3 deletions(-)
  create mode 100644 src/graphics/host_gpu/renderer/cache/buttonPrompts.cpp
  create mode 100644 src/graphics/host_gpu/renderer/cache/buttonPrompts.h
  create mode 100644 tests/ButtonPromptsTests.cpp
@@ -132,10 +138,10 @@ index cdffa030..8121cb6c 100644
  	// fills) that found no image still holds for its range, the bytes of it that were not mapped
 diff --git a/src/graphics/host_gpu/renderer/cache/buttonPrompts.cpp b/src/graphics/host_gpu/renderer/cache/buttonPrompts.cpp
 new file mode 100644
-index 00000000..b98c7f4b
+index 00000000..81669508
 --- /dev/null
 +++ b/src/graphics/host_gpu/renderer/cache/buttonPrompts.cpp
-@@ -0,0 +1,229 @@
+@@ -0,0 +1,204 @@
 +#include "graphics/host_gpu/renderer/cache/buttonPrompts.h"
 +
 +#include "common/abi.h"
@@ -152,8 +158,10 @@ index 00000000..b98c7f4b
 +#include <filesystem>
 +#include <fstream>
 +#include <memory>
++#include <optional>
 +#include <unordered_map>
 +#include <unordered_set>
++#include <vector>
 +
 +namespace Libs::Graphics::ButtonPrompts {
 +
@@ -300,41 +308,14 @@ index 00000000..b98c7f4b
 +	return std::span(g_table->data).subspan(found->second + size, size);
 +}
 +
-+void Images::Uploaded(Common::SlotId id, uint64_t contents, bool keyboard) {
-+	Forget(id);
-+	m_entries.push_back({id, contents, keyboard});
++void Button::Uploaded(std::span<const uint8_t> keyboard, uint64_t contents) noexcept {
++	m_keyboard = keyboard;
++	m_contents = contents;
++	m_held_button |= !keyboard.empty();
 +}
 +
-+// By slot, so an image that took the slot of another replaces its entry too.
-+void Images::Forget(Common::SlotId id) {
-+	std::erase_if(m_entries, [id](const Entry& entry) { return entry.id.index == id.index; });
-+}
-+
-+bool Images::HoldsKeyboardVersion(Common::SlotId id, uint64_t contents) const {
-+	return std::ranges::any_of(m_entries, [&](const Entry& entry) {
-+		return entry.id == id && entry.contents == contents && entry.keyboard;
-+	});
-+}
-+
-+std::vector<Common::SlotId> Images::NextFrame(bool                                                              keyboard,
-+                                              const std::function<std::optional<ImageState>(Common::SlotId)>& state) {
-+	m_show_keyboard = keyboard;
-+	std::vector<Common::SlotId> outdated;
-+	std::erase_if(m_entries, [&](const Entry& entry) {
-+		if (entry.keyboard == keyboard) {
-+			return false;
-+		}
-+		const auto now = state(entry.id);
-+		if (!now || now->contents != entry.contents || !now->picture) {
-+			return true;
-+		}
-+		if (now->gpu_owned) {
-+			return false;
-+		}
-+		outdated.push_back(entry.id);
-+		return true;
-+	});
-+	return outdated;
++std::span<const uint8_t> Button::Replacement(uint64_t contents, bool keyboard_in_use) const noexcept {
++	return keyboard_in_use && contents == m_contents ? m_keyboard : std::span<const uint8_t> {};
 +}
 +
 +void UseKeyboard() {
@@ -367,26 +348,22 @@ index 00000000..b98c7f4b
 +} // namespace Libs::Graphics::ButtonPrompts
 diff --git a/src/graphics/host_gpu/renderer/cache/buttonPrompts.h b/src/graphics/host_gpu/renderer/cache/buttonPrompts.h
 new file mode 100644
-index 00000000..2bb94800
+index 00000000..9b51e2d0
 --- /dev/null
 +++ b/src/graphics/host_gpu/renderer/cache/buttonPrompts.h
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,54 @@
 +#pragma once
-+
-+#include "common/slotVector.h"
 +
 +#include <cstddef>
 +#include <cstdint>
 +#include <functional>
 +#include <istream>
-+#include <optional>
 +#include <span>
-+#include <vector>
 +
 +// Button pictures that show the bound keys while the player uses the keyboard or the mouse.
 +// ASTROHYBRID_PROMPTS names a table the launcher writes: the bytes of each of the game's button textures and of a
-+// version with the key drawn in. The texture cache uploads that version in place of the game's. Guest memory keeps
-+// the game's bytes, so the game never sees a change.
++// version with the key drawn in. Shaders sample that version in place of the game's. Guest memory and the image made
++// from it keep the game's bytes, so the game never sees a change.
 +namespace Libs::Graphics::ButtonPrompts {
 +
 +// Before the renderer starts. A table that is missing or damaged leaves the game's pictures in place.
@@ -403,38 +380,23 @@ index 00000000..2bb94800
 +// first and all of them only when those match.
 +[[nodiscard]] std::span<const uint8_t> FindKeyboardVersion(const ReadGuest& read);
 +
-+// What the texture cache knows about an image.
-+struct ImageState {
-+	uint64_t contents  = 0;     // another value after every write to the image
-+	bool     picture   = false; // laid out like a button texture and only ever sampled
-+	bool     gpu_owned = true;  // the GPU wrote the image or its memory, or such bytes are still on their way
-+
-+	[[nodiscard]] bool MayReplace() const noexcept { return picture && !gpu_owned; }
-+};
-+
-+// The live images that hold a button picture, at most one entry for each slot of the texture cache, whose lock guards
-+// it. An entry counts only for the contents it was made for.
-+class Images {
++// The button picture an image of the texture cache holds, if it holds one. The image keeps the game's bytes. Only a
++// shader that samples it gets the keyboard version, from another image.
++class Button {
 +public:
-+	void Uploaded(Common::SlotId id, uint64_t contents, bool keyboard);
-+	void Forget(Common::SlotId id);
++	// After every upload from guest memory, with FindKeyboardVersion's answer. contents changes with every later write.
++	void Uploaded(std::span<const uint8_t> keyboard, uint64_t contents) noexcept;
 +
-+	[[nodiscard]] bool ShowKeyboard() const noexcept { return m_show_keyboard; }
-+	[[nodiscard]] bool HoldsKeyboardVersion(Common::SlotId id, uint64_t contents) const;
++	// What to sample instead of the image, or nothing.
++	[[nodiscard]] std::span<const uint8_t> Replacement(uint64_t contents, bool keyboard_in_use) const noexcept;
 +
-+	// Between two displayed frames: the images to upload again because they show the other device. state returns
-+	// nothing for an image that is gone. An image whose memory the GPU owns stays for a later frame.
-+	[[nodiscard]] std::vector<Common::SlotId>
-+	NextFrame(bool keyboard, const std::function<std::optional<ImageState>(Common::SlotId)>& state);
++	// Stays true, because a binding made while the image held a button may have kept the other image's view.
++	[[nodiscard]] bool HeldButton() const noexcept { return m_held_button; }
 +
 +private:
-+	struct Entry {
-+		Common::SlotId id;
-+		uint64_t       contents;
-+		bool           keyboard;
-+	};
-+	std::vector<Entry> m_entries;
-+	bool               m_show_keyboard = false;
++	std::span<const uint8_t> m_keyboard;
++	uint64_t                 m_contents    = 0;
++	bool                     m_held_button = false;
 +};
 +
 +// Window thread. Only deliberate input counts: moving the mouse, stick drift, touch and motion do not.
@@ -445,186 +407,182 @@ index 00000000..2bb94800
 +
 +} // namespace Libs::Graphics::ButtonPrompts
 diff --git a/src/graphics/host_gpu/renderer/cache/textureCache.cpp b/src/graphics/host_gpu/renderer/cache/textureCache.cpp
-index 25cba0e9..20f29277 100644
+index 25cba0e9..83f41023 100644
 --- a/src/graphics/host_gpu/renderer/cache/textureCache.cpp
 +++ b/src/graphics/host_gpu/renderer/cache/textureCache.cpp
-@@ -1307,6 +1307,7 @@ void TextureCache::UnregisterImage(ImageId id) {
- 	InvalidateCleanImageProofs(image.live.address, image.live.size,
- 	                           Coherence::Source::ImageUnregister);
- 	NoteStructureChange(image);
-+	m_button_prompts.Forget(id);
- 	UntrackImage(id);
- 	ImagePageTable::PageRange pages {};
- 	if (!ImagePageTable::TryGetPageRange(image.live.address, image.live.size, pages)) {
-@@ -5174,7 +5175,9 @@ ImageId TextureCache::ExpandImage(const ImageInfo& info, ImageId source_id) {
- 	InitializeImage(expanded_id, RefreshIntent::Write);
- 	const int32_t mip = source.info.MipOf(info);
- 	const int32_t layer = source.info.SliceOf(info, mip);
--	if (layer >= 0) {
-+	if (m_button_prompts.HoldsKeyboardVersion(source_id, source.ContentSerial())) {
-+		// The refresh above took the game's bytes. A copy would make the keyboard's GPU-owned, to be written back.
-+	} else if (layer >= 0) {
- 		CopyImageMip(expanded_id, source_id, static_cast<uint32_t>(mip),
- 		             static_cast<uint32_t>(layer));
- 	} else {
-@@ -5479,10 +5482,15 @@ void TextureCache::InitializeImage(ImageId id, RefreshIntent intent) {
+@@ -5479,6 +5479,7 @@ void TextureCache::InitializeImage(ImageId id, RefreshIntent intent) {
  		                                                : image.info.data.address)
  		        : nullptr;
  		const auto binding = image.depth_id ? BindingType::DepthTarget : UploadBinding(image);
-+		// ASTROHYBRID_PROMPTS: the version of a button texture that shows the bound key.
-+		const auto button_keyboard = FindButtonPrompt(id);
-+		const auto replacement =
-+		    m_button_prompts.ShowKeyboard() ? button_keyboard : std::span<const uint8_t> {};
++		const auto keyboard_prompt = FindButtonPrompt(id); // ASTROHYBRID_PROMPTS
  		// A refresh from guest memory of a sampled-only chunk-tracked image leaves native
  		// contents equal to guest bytes everywhere; later refreshes can then be partial.
  		guest_refresh = image.ChunkTracked() && !image.IsBufferModified() &&
--		                !image.IsGpuModified() && !image.depth_id && binding == BindingType::Texture;
-+		                !image.IsGpuModified() && !image.depth_id && binding == BindingType::Texture &&
-+		                replacement.empty();
- 		PartialUploadResult partial {};
- 		bool                gpu_partial = false;
- 		if (gpu_partial_candidate) {
-@@ -5504,7 +5512,7 @@ void TextureCache::InitializeImage(ImageId id, RefreshIntent intent) {
- 					     image.info.data.address, image.info.data.size);
- 				}
- 			}
--		} else if (image.ChunkTracked() && image.chunks.dirty_count != 0 && !first) {
-+		} else if (replacement.empty() && image.ChunkTracked() && image.chunks.dirty_count != 0 && !first) {
- 			partial = TryPartialUpload(image);
- 			if (!partial.done) {
- 				Profiler::CountFrameEvent(Profiler::FrameEvent::TexturePartialFallbacks);
-@@ -5520,10 +5528,16 @@ void TextureCache::InitializeImage(ImageId id, RefreshIntent intent) {
- 		// between the two leaves the hash older than the upload, so the next comparison uploads once
- 		// more rather than missing it), and the upload takes them whatever buffer covers them.
- 		uint64_t   guest_hash = 0;
--		const bool hash_guest = !partial.done && image.FullyResident() && ChecksGuestContent(image) &&
-+		const bool hash_guest = !partial.done && button_keyboard.empty() && image.FullyResident() && ChecksGuestContent(image) &&
- 		                        HashGuestBytes(live.address, live.size, guest_hash);
- 		image.content_hash_valid = false;
--		if (!partial.done && (light_grid || hash_guest || !TryAsyncFullUpload(image))) {
-+		if (!replacement.empty()) {
-+			const auto [source, source_offset] = m_buffer_cache.StageImageBytes(
-+			    replacement.subspan(live.address - image.info.data.address, live.size));
-+			UploadImage(image, *source, source_offset);
-+			// The guest bytes are not what was uploaded, so a write to some of them needs a whole refresh.
-+			image.SetPartialValid(false);
-+		} else if (!partial.done && (light_grid || hash_guest || !TryAsyncFullUpload(image))) {
- 			const bool cached_source = m_buffer_cache.IsRegionRegistered(live.address, live.size) ||
- 			                           m_buffer_cache.IsRegionGpuModified(live.address, live.size);
- 			Profiler::CountFrameEvent(cached_source ? Profiler::FrameEvent::TextureUploadBytesBuffer
-@@ -5563,6 +5577,11 @@ void TextureCache::InitializeImage(ImageId id, RefreshIntent intent) {
+@@ -5563,6 +5564,7 @@ void TextureCache::InitializeImage(ImageId id, RefreshIntent intent) {
  			NoteExactRangeRewrite(image);
  		}
  		image.NoteUpload();
-+		if (!button_keyboard.empty()) {
-+			m_button_prompts.Uploaded(id, image.ContentSerial(), !replacement.empty());
-+		} else {
-+			m_button_prompts.Forget(id);
-+		}
++		image.button.Uploaded(keyboard_prompt, image.ContentSerial());
  		image.ClearDirtySpan();
  		Profiler::CountFrameEvent(Profiler::FrameEvent::ImageUploads);
  		Profiler::CountFrameEvent(Profiler::FrameEvent::ImageUploadBytes, uploaded);
-@@ -5616,6 +5635,62 @@ void TextureCache::InitializeImage(ImageId id, RefreshIntent intent) {
+@@ -5616,6 +5618,75 @@ void TextureCache::InitializeImage(ImageId id, RefreshIntent intent) {
  	}
  }
  
-+// m_lock held.
-+ButtonPrompts::ImageState TextureCache::ButtonPromptState(ImageId id) {
++// m_lock held. The guest bytes decide at every upload, because the game can load anything else into the same memory.
++std::span<const uint8_t> TextureCache::FindButtonPrompt(ImageId id) {
 +	const auto& image = m_slot_images[id];
 +	const auto& info  = image.info;
 +	const auto& range = info.data;
-+
-+	ButtonPrompts::ImageState state {.contents = image.ContentSerial()};
-+	state.picture =
-+	    range.size == ButtonPrompts::TextureSize() && info.type == Prospero::ImageType::kColor2D &&
-+	    info.tile_mode == Prospero::TileMode::kStandard64KB && info.resources.layers == 1 && info.samples == 1 &&
-+	    (info.pixel_format == vk::Format::eBc7SrgbBlock || info.pixel_format == vk::Format::eBc7UnormBlock) &&
-+	    info.metadata.compression == VideoOutCompression::Uncompressed && !image.depth_id &&
-+	    UploadBinding(image) == BindingType::Texture;
-+	if (!state.picture) {
-+		return state;
-+	}
-+	state.gpu_owned = image.IsGpuModified() || image.IsBufferModified() || image.HasKeptDirty() ||
-+	                  !image.kept_holes.empty() || m_buffer_cache.IsRegionGpuModified(range.address, range.size) ||
-+	                  m_buffer_cache.HasGpuDirtyBytes(range.address, range.size) ||
-+	                  m_buffer_cache.HasPendingBackingPublication(range.address, range.size);
-+	if (!state.gpu_owned) {
-+		for (const auto other: FindImagesInRegion(range.address, range.size, false)) {
-+			state.gpu_owned |= other != id && m_slot_images[other].IsGpuModified();
-+		}
-+	}
-+	return state;
-+}
-+
-+// m_lock held. The guest bytes decide every time, because the game can load anything else into the same memory.
-+std::span<const uint8_t> TextureCache::FindButtonPrompt(ImageId id) {
-+	if (ButtonPrompts::TextureSize() == 0 || !ButtonPromptState(id).MayReplace()) {
++	if (range.size != ButtonPrompts::TextureSize() || info.type != Prospero::ImageType::kColor2D ||
++	    info.tile_mode != Prospero::TileMode::kStandard64KB || info.resources.layers != 1 || info.samples != 1 ||
++	    (info.pixel_format != vk::Format::eBc7SrgbBlock && info.pixel_format != vk::Format::eBc7UnormBlock) ||
++	    info.metadata.compression != VideoOutCompression::Uncompressed || image.depth_id ||
++	    UploadBinding(image) != BindingType::Texture) {
 +		return {};
 +	}
-+	const auto address = m_slot_images[id].info.data.address;
-+	return ButtonPrompts::FindKeyboardVersion([address](std::size_t offset, std::span<uint8_t> bytes) {
++	// In these cases the upload can take other bytes than those in guest memory.
++	if (image.IsGpuModified() || image.IsBufferModified() || image.HasKeptDirty() || !image.kept_holes.empty() ||
++	    m_buffer_cache.IsRegionGpuModified(range.address, range.size) ||
++	    m_buffer_cache.HasGpuDirtyBytes(range.address, range.size) ||
++	    m_buffer_cache.HasPendingBackingPublication(range.address, range.size)) {
++		return {};
++	}
++	for (const auto other: FindImagesInRegion(range.address, range.size, false)) {
++		if (other != id && m_slot_images[other].IsGpuModified()) {
++			return {};
++		}
++	}
++	return ButtonPrompts::FindKeyboardVersion([address = range.address](std::size_t offset, std::span<uint8_t> bytes) {
 +		return LibKernel::Memory::TryReadBacking(address + offset, bytes.data(), bytes.size());
 +	});
 +}
 +
-+// Not through InvalidateMemory: nothing wrote to guest memory, and a CPU write would drop what the GPU holds there.
++// m_lock held. An image of its own, which stays for the next switch. It has no guest address and no binding names it,
++// so no lookup can find it to write to it, copy it or read it back.
++Image& TextureCache::KeyboardPrompt(const ImageInfo& button, std::span<const uint8_t> keyboard) {
++	for (const auto& [bytes, id]: m_keyboard_prompts) {
++		auto& image = m_slot_images[id];
++		if (bytes == keyboard.data() && image.info.pixel_format == button.pixel_format &&
++		    image.info.extent == button.extent && image.info.resources == button.resources) {
++			return image;
++		}
++	}
++	auto info     = button;
++	info.data     = {};
++	info.stencil  = {};
++	info.metadata = {};
++	const auto id = InsertImage(info);
++	m_keyboard_prompts.emplace_back(keyboard.data(), id);
++
++	const TileManager::ScratchHold scratch_hold(m_tiler);
++	const auto [source, offset] = m_buffer_cache.StageImageBytes(keyboard);
++	auto       transfer = BuildTextureTransfer(button, 1, BindingType::Texture, TransferDirection::Upload);
++	const auto linear =
++	    m_tiler.Detile(source->Handle(), offset, keyboard.size(), transfer.LinearSize(), transfer.tiles);
++	for (auto& region: transfer.regions) {
++		region.bufferOffset += linear.offset;
++	}
++	auto& image = m_slot_images[id];
++	image.Upload(transfer.regions, linear.buffer, linear.offset, linear.size);
++	image.Transit(vk::ImageLayout::eShaderReadOnlyOptimal, vk::AccessFlagBits2::eShaderRead, {},
++	              m_scheduler.Current().Identity());
++	return image;
++}
++
 +void TextureCache::SwitchButtonPrompts() {
 +	if (ButtonPrompts::TextureSize() == 0) {
 +		return;
 +	}
 +	std::scoped_lock lock {m_lock};
-+	const auto       outdated = m_button_prompts.NextFrame(
-+        ButtonPrompts::KeyboardInUse(), [this](ImageId id) -> std::optional<ButtonPrompts::ImageState> {
-+            const auto* image = m_slot_images.try_get(id);
-+            return image != nullptr && image->registered ? std::optional(ButtonPromptState(id)) : std::nullopt;
-+        });
-+	for (const auto id: outdated) {
-+		++m_lookup_side_effects;
-+		m_slot_images[id].MarkResidencyDirty();
-+	}
++	m_show_keyboard_prompts = ButtonPrompts::KeyboardInUse();
 +}
 +
  TextureCache::PartialUploadResult TextureCache::TryPartialUpload(Image& image) {
  	// Scratch buffers from the tiler stay alive until this operation's last tick (tiler.h).
  	const TileManager::ScratchHold scratch_hold(m_tiler);
+@@ -8286,6 +8357,13 @@ vk::ImageView TextureCache::FindTexture(ImageId id, const ImageDesc& desc) {
+ 			break;
+ 		default: EXIT("TextureCache: invalid texture binding\n");
+ 	}
++	if (desc.type == BindingType::Texture && !image.IsGpuModified() && !image.binding.is_target &&
++	    !image.binding.shader_write && !image.binding.force_general) {
++		if (const auto keyboard = image.button.Replacement(image.ContentSerial(), m_show_keyboard_prompts);
++		    !keyboard.empty()) {
++			return KeyboardPrompt(image.info, keyboard).FindView(desc.view_info);
++		}
++	}
+ 	return image.FindView(desc.view_info);
+ }
+ 
 diff --git a/src/graphics/host_gpu/renderer/cache/textureCache.h b/src/graphics/host_gpu/renderer/cache/textureCache.h
-index 52bbd6e4..f74a2fd1 100644
+index 52bbd6e4..84c39569 100644
 --- a/src/graphics/host_gpu/renderer/cache/textureCache.h
 +++ b/src/graphics/host_gpu/renderer/cache/textureCache.h
-@@ -11,6 +11,7 @@
- #include "graphics/host_gpu/pageManager.h"
- #include "graphics/host_gpu/regionManager.h"
- #include "graphics/host_gpu/renderer/cache/bufferCache.h"
-+#include "graphics/host_gpu/renderer/cache/buttonPrompts.h"
- #include "graphics/host_gpu/renderer/cache/imageCacheGcPolicy.h"
- #include "graphics/host_gpu/renderer/cache/multiLevelPageTable.h"
- #include "graphics/host_gpu/renderer/image/blitHelper.h"
-@@ -293,6 +294,8 @@ public:
+@@ -293,6 +293,8 @@ public:
  	// finite rewritten (a NaN to zero, an infinity to the largest finite value).
  	void               RunNanScrub();
  	void               InvalidateMemory(uint64_t address, uint64_t size);
-+	// GPU thread, without m_lock, after each flip: shows the pictures of the device in use (buttonPrompts.h).
++	// GPU thread, without m_lock, after each flip: the next frame shows the prompts of the device in use.
 +	void               SwitchButtonPrompts();
  	void               InvalidateMemoryFromGPU(uint64_t address, uint64_t size);
  	// KYTY_IMAGE_EXACT_RANGE_INVALIDATE (default off; =1 on, =count dry run): when a GPU buffer
  	// write covers exactly one image's range, InvalidateMemoryFromGPU rebuilds only the images
-@@ -650,6 +653,8 @@ private:
+@@ -650,6 +652,8 @@ private:
  	// Whole-image refresh of a tiled sampled texture whose guest bytes are copied to staging
  	// by m_staging_copier. False when the ordinary refresh path must be used.
  	[[nodiscard]] bool        TryAsyncFullUpload(Image& image);
-+	[[nodiscard]] ButtonPrompts::ImageState ButtonPromptState(ImageId id);
-+	[[nodiscard]] std::span<const uint8_t>  FindButtonPrompt(ImageId id);
++	[[nodiscard]] std::span<const uint8_t> FindButtonPrompt(ImageId id);
++	[[nodiscard]] Image& KeyboardPrompt(const ImageInfo& button, std::span<const uint8_t> keyboard);
  	void                      RecordChunkHashes(Image& image);
  	[[nodiscard]] bool        VerifyCleanChunks(Image& image);
  	[[nodiscard]] bool        KeepOverlappedImage(const Image& cached, uint64_t current_frame) const;
-@@ -947,6 +952,7 @@ private:
+@@ -947,6 +951,9 @@ private:
  	GraphicContext&                                   m_graphics;
  	CommandScheduler&                                 m_scheduler;
  	TrackingSpinLock                                  m_lock;
-+	ButtonPrompts::Images                             m_button_prompts; // guarded by m_lock
++	// The images KeyboardPrompt made, by the bytes they show. Guarded by m_lock.
++	std::vector<std::pair<const uint8_t*, ImageId>>   m_keyboard_prompts;
++	bool                                              m_show_keyboard_prompts = false;
  	PageManager&                                      m_page_manager;
  	BlitHelper                                        m_blit_helper;
  	TileManager                                       m_tiler;
+diff --git a/src/graphics/host_gpu/renderer/image/image.h b/src/graphics/host_gpu/renderer/image/image.h
+index 899b50b6..a622f81a 100644
+--- a/src/graphics/host_gpu/renderer/image/image.h
++++ b/src/graphics/host_gpu/renderer/image/image.h
+@@ -6,6 +6,7 @@
+ #include "common/slotVector.h"
+ #include "graphics/host_gpu/graphicContext.h"
+ #include "graphics/host_gpu/rangeSet.h"
++#include "graphics/host_gpu/renderer/cache/buttonPrompts.h"
+ #include "graphics/host_gpu/renderer/image/imageInfo.h"
+ #include "graphics/host_gpu/renderer/image/keptRanges.h"
+ 
+@@ -155,6 +156,7 @@ public:
+ 	// A fresh serial from the same sequence, for ordering other writers against image writes
+ 	// (BufferCache::InvalidateContentRevisions stamps unbounded buffer writers with it).
+ 	[[nodiscard]] static uint64_t NextContentSerial() noexcept;
++	ButtonPrompts::Button button;
+ 	// KYTY_STENCIL_PLANE_SYNC (TextureCache::SwapStencilPlane): a NextContentSerial() taken at the
+ 	// last storage binding or colour clear of this image (not at host-side copies); 0: none.
+ 	uint64_t shader_write_serial = 0;
+diff --git a/src/graphics/host_gpu/renderer/pipeline/textureBindingMemo.cpp b/src/graphics/host_gpu/renderer/pipeline/textureBindingMemo.cpp
+index cabc1b4f..51dd319a 100644
+--- a/src/graphics/host_gpu/renderer/pipeline/textureBindingMemo.cpp
++++ b/src/graphics/host_gpu/renderer/pipeline/textureBindingMemo.cpp
+@@ -300,6 +300,10 @@ bool TextureBindingMemo::RefreshIsNoOp(const Image& image) {
+ 	if (image.IsCpuDirty() || image.IsBufferModified() || !image.IsTracked()) {
+ 		return false;
+ 	}
++	// The device in use decides which image FindTexture gives the view of.
++	if (image.button.HeldButton()) {
++		return false;
++	}
+ 	// KYTY_LIGHT_GRID_GUEST: the per-submission guest-byte check runs at every binding.
+ 	if (TextureCache::LightGridGuestApplies(image)) {
+ 		return false;
 diff --git a/src/graphics/presentation/window/hostInput.cpp b/src/graphics/presentation/window/hostInput.cpp
 index 57f61913..7dcce07f 100644
 --- a/src/graphics/presentation/window/hostInput.cpp
@@ -714,17 +672,16 @@ index 66609f01..3af9ce4c 100644
  }
 diff --git a/tests/ButtonPromptsTests.cpp b/tests/ButtonPromptsTests.cpp
 new file mode 100644
-index 00000000..87e5fb73
+index 00000000..769a2285
 --- /dev/null
 +++ b/tests/ButtonPromptsTests.cpp
-@@ -0,0 +1,189 @@
-+// Reads tables as the launcher writes them and checks which version of a texture gets uploaded, and when.
+@@ -0,0 +1,146 @@
++// Reads tables as the launcher writes them and checks which version of a texture a shader samples, and when.
 +#include "graphics/host_gpu/renderer/cache/buttonPrompts.h"
 +
 +#include <algorithm>
 +#include <cstdio>
 +#include <cstdlib>
-+#include <map>
 +#include <sstream>
 +#include <string>
 +#include <vector>
@@ -817,84 +774,43 @@ index 00000000..87e5fb73
 +	Check(Guest {Bytes(SIZE / 2, 2)}.Find().empty(), "memory that cannot be read was taken for a button");
 +}
 +
-+// The images as the texture cache would describe them.
-+struct Cache {
-+	std::map<Common::SlotId, ButtonPrompts::ImageState> images;
-+	ButtonPrompts::Images                               shown;
-+
-+	void Upload(Common::SlotId id, uint64_t contents) {
-+		images[id] = {.contents = contents, .picture = true, .gpu_owned = false};
-+		shown.Uploaded(id, contents, shown.ShowKeyboard());
-+	}
-+	std::vector<Common::SlotId> NextFrame(bool keyboard) {
-+		return shown.NextFrame(keyboard, [this](Common::SlotId id) -> std::optional<ButtonPrompts::ImageState> {
-+			const auto found = images.find(id);
-+			return found != images.end() ? std::optional(found->second) : std::nullopt;
-+		});
-+	}
-+};
-+
-+using Ids = std::vector<Common::SlotId>;
++bool Shows(const ButtonPrompts::Button& button, uint64_t contents, bool keyboard, const Bytes& expected) {
++	const auto shown = button.Replacement(contents, keyboard);
++	return Bytes(shown.begin(), shown.end()) == expected;
++}
 +
 +void TestSwitching() {
-+	const Common::SlotId a {1, 1}, b {2, 1};
-+	Cache                cache;
-+	cache.Upload(a, 10);
-+	cache.Upload(b, 11);
-+	Check(cache.NextFrame(false).empty(), "pictures were refreshed without a change of device");
-+	Check(!cache.shown.ShowKeyboard(), "the device changed before the next frame");
-+	Check(cache.NextFrame(true) == Ids {a, b} && cache.shown.ShowKeyboard(), "a picture was not refreshed");
-+	Check(cache.NextFrame(true).empty(), "the pictures were refreshed twice");
-+	cache.Upload(a, 12);
-+	Check(cache.shown.HoldsKeyboardVersion(a, 12) && !cache.shown.HoldsKeyboardVersion(a, 13), "the wrong version was noted");
-+	cache.Upload(a, 14);
-+	Check(cache.NextFrame(false) == Ids {a}, "the pictures did not turn back, or an old upload was kept");
++	Check(Load(Table()), "a good table was refused");
++	Guest                 game {Texture(1)};
++	ButtonPrompts::Button button;
++	Check(Shows(button, 0, true, {}) && !button.HeldButton(), "an image that was never uploaded was replaced");
++	button.Uploaded(game.Find(), 10);
++	Check(Shows(button, 10, false, {}), "a key was shown while the controller is in use");
++	Check(Shows(button, 10, true, Texture(101)), "a key was not shown");
++	Check(Shows(button, 10, false, {}), "the game's button did not come back");
++}
++
++// Any write moves the contents on: a storage binding, a copy, a clear, or bytes synchronized from another image.
++void TestWrittenImages() {
++	Guest                 game {Texture(1)};
++	ButtonPrompts::Button button;
++	button.Uploaded(game.Find(), 10);
++	Check(Shows(button, 11, true, {}), "a key hid what the GPU wrote");
++	button.Uploaded(game.Find(), 12);
++	Check(Shows(button, 12, true, Texture(101)), "a key was not shown after the button was loaded again");
 +}
 +
 +void TestReusedMemory() {
-+	const Common::SlotId gone {1, 1}, reused {2, 1}, rendered {3, 1}, copied {4, 1}, freed {5, 1};
-+	Cache                cache;
-+	for (const auto id: {gone, reused, rendered, copied, freed}) {
-+		cache.Upload(id, id.index);
-+	}
-+	cache.images.erase(gone);
-+	// A render target took the memory: another image in the same slot, and one that was drawn to.
-+	cache.images.erase(reused);
-+	cache.images[{2, 2}]             = {.contents = 50, .picture = false, .gpu_owned = true};
-+	cache.images[rendered].contents  = 51;
-+	cache.images[rendered].gpu_owned = true;
-+	cache.images[copied].contents    = 52;
-+	cache.shown.Forget(freed);
-+	Check(cache.NextFrame(true).empty(), "a switch refreshed memory that holds something else now");
-+	cache.images[rendered] = {.contents = 3, .picture = true, .gpu_owned = false};
-+	Check(cache.NextFrame(true).empty(), "an image that was written stayed on the list");
-+}
-+
-+// A readback on its way to the memory, or an overlapping image the GPU wrote.
-+void TestMemoryTheGpuOwns() {
-+	const Common::SlotId id {1, 1};
-+	Cache                cache;
-+	cache.Upload(id, 10);
-+	cache.images[id].gpu_owned = true;
-+	Check(!cache.images[id].MayReplace(), "a texture was replaced although the GPU owns its memory");
-+	Check(cache.NextFrame(true).empty(), "a switch refreshed memory the GPU owns");
-+	cache.images[id].gpu_owned = false;
-+	Check(cache.NextFrame(true) == Ids {id}, "the picture was not refreshed after the GPU was done");
-+	Check(!ButtonPrompts::ImageState {}.MayReplace() && !ButtonPrompts::ImageState {.gpu_owned = false}.MayReplace(),
-+	      "an image that is not a picture was replaced");
-+}
-+
-+void TestListIsBounded() {
-+	Cache cache;
-+	for (uint32_t generation = 1; generation <= 1000; generation++) {
-+		cache.Upload({1, generation}, generation);
-+	}
-+	int asked = 0;
-+	(void)cache.shown.NextFrame(true, [&](Common::SlotId) -> std::optional<ButtonPrompts::ImageState> {
-+		asked++;
-+		return std::nullopt;
-+	});
-+	Check(asked == 1, "images that are gone stayed on the list");
++	Guest                 game {Texture(1)};
++	ButtonPrompts::Button button;
++	button.Uploaded(game.Find(), 10);
++	game.bytes = Texture(2);
++	button.Uploaded(game.Find(), 11);
++	Check(Shows(button, 11, true, Texture(102)), "the key of the previous button was shown");
++	game.bytes = Texture(7);
++	button.Uploaded(game.Find(), 12);
++	Check(Shows(button, 12, true, {}), "a key was shown for another texture");
++	Check(button.HeldButton(), "a remembered view of a key could come back");
 +}
 +} // namespace
 +
@@ -902,9 +818,8 @@ index 00000000..87e5fb73
 +	TestDamagedTables();
 +	TestRecognition();
 +	TestSwitching();
++	TestWrittenImages();
 +	TestReusedMemory();
-+	TestMemoryTheGpuOwns();
-+	TestListIsBounded();
 +	return 0;
 +}
 diff --git a/tests/HostInputTests.cpp b/tests/HostInputTests.cpp
