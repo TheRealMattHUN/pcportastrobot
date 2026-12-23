@@ -45,13 +45,16 @@ namespace AstroHybrid.App.Tests
             var settings = manager.Load();
             Assert.Null(settings.KeyBindings);
             Assert.Equal(new[] { "Space", "Return" }, KeyBindings.Effective(settings)["Cross"]);
+            Assert.True(settings.ShowKeysInPrompts);
 
             KeyBindings.Assign(settings, "Shake", 1, "Mouse:X2");
             settings.MouseInvertY = true;
+            settings.ShowKeysInPrompts = false;
             manager.Save(settings);
             var loaded = new SettingsManager(_root).Load();
             Assert.Equal(new[] { "R", "Mouse:X2" }, Assert.Single(loaded.KeyBindings!).Value);
             Assert.True(loaded.MouseInvertY);
+            Assert.False(loaded.ShowKeysInPrompts);
             Assert.Null(loaded.MouseSensitivity);
             Assert.Equal(2, loaded.Language);
         }

@@ -91,7 +91,7 @@ namespace AstroHybrid.Input
         public bool CanClear => _listening is { } slot && KeyBindings.Effective(_settings())[slot.Control.Name][slot.Index] != null;
 
         public bool CanRestoreDefaults =>
-            _settings() is { } settings && (settings.KeyBindings != null || settings.MouseSensitivity != null || settings.MouseInvertY);
+            _settings() is { } settings && (settings.KeyBindings != null || settings.MouseSensitivity != null || settings.MouseInvertY || !settings.ShowKeysInPrompts);
 
         public double Sensitivity
         {
@@ -101,7 +101,7 @@ namespace AstroHybrid.Input
                 var rounded = Math.Round(value, 1);
                 if (rounded == Sensitivity) return;
                 _settings().MouseSensitivity = rounded == KeyBindings.DefaultSensitivity ? null : rounded;
-                MouseChanged();
+                ChoicesChanged();
                 _save();
             }
         }
@@ -115,7 +115,19 @@ namespace AstroHybrid.Input
             {
                 if (value == InvertY) return;
                 _settings().MouseInvertY = value;
-                MouseChanged();
+                ChoicesChanged();
+                _save();
+            }
+        }
+
+        public bool ShowKeysInPrompts
+        {
+            get => _settings().ShowKeysInPrompts;
+            set
+            {
+                if (value == ShowKeysInPrompts) return;
+                _settings().ShowKeysInPrompts = value;
+                ChoicesChanged();
                 _save();
             }
         }
@@ -176,7 +188,7 @@ namespace AstroHybrid.Input
             {
                 slot.Text = bindings[slot.Control.Name][slot.Index] is { } input ? PhysicalKeys.Label(input, layout) : "";
             }
-            MouseChanged();
+            ChoicesChanged();
         }
 
         private void Store(KeySlot slot, string? input)
@@ -186,11 +198,12 @@ namespace AstroHybrid.Input
             _save();
         }
 
-        private void MouseChanged()
+        private void ChoicesChanged()
         {
             Changed(nameof(Sensitivity));
             Changed(nameof(SensitivityText));
             Changed(nameof(InvertY));
+            Changed(nameof(ShowKeysInPrompts));
             Changed(nameof(CanRestoreDefaults));
         }
     }

@@ -80,7 +80,8 @@
                     Value="{Binding Sensitivity}" VerticalAlignment="Center" automation:AutomationProperties.Name="Mouse sensitivity" />
             <TextBlock Text="{Binding SensitivityText}" Classes="body" VerticalAlignment="Center" Margin="14,0,0,0" />
           </StackPanel>
-          <CheckBox Content="Invert vertical camera movement" IsChecked="{Binding InvertY}" HorizontalAlignment="Left" Margin="0,0,0,24" />
+          <CheckBox Content="Invert vertical camera movement" IsChecked="{Binding InvertY}" HorizontalAlignment="Left" Margin="0,0,0,8" />
+          <CheckBox Content="Show my keys in the game's button prompts" IsChecked="{Binding ShowKeysInPrompts}" HorizontalAlignment="Left" Margin="0,0,0,24" />
 
           <Grid ColumnDefinitions="*,40,*">
             <ItemsControl ItemsSource="{Binding LeftGroups}" Focusable="False" />

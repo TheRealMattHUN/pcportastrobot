@@ -94,6 +94,16 @@ namespace AstroHybrid.App.Tests
         }
 
         [Fact]
+        public void AnOldFileThatCannotBeReplacedDoesNotReachTheGame()
+        {
+            var path = Path.Combine(_runHybrid, "keymap.txt");
+            File.WriteAllText(path, "Cross=F");
+            using var locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            Assert.Equal("0", new LauncherService(_root).BuildEnvironmentVariables(new AppSettings(), null, null)["ASTROHYBRID_KEYMAP"]);
+            Assert.True(File.Exists(path));
+        }
+
+        [Fact]
         public void AFileThePlayerSetStays()
         {
             Environment.SetEnvironmentVariable("ASTROHYBRID_KEYMAP", "mine.txt");

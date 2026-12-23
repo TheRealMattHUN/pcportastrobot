@@ -4,6 +4,7 @@ using System.Windows.Input;
 using AstroHybrid.App.Models;
 using AstroHybrid.App.Services;
 using AstroHybrid.Input;
+using AstroHybrid.Input.Prompts;
 
 namespace AstroHybrid.App.ViewModels
 {
@@ -43,11 +44,13 @@ namespace AstroHybrid.App.ViewModels
 
         public ICommand RefreshControllersCommand => _mainViewModel.RefreshControllersCommand;
 
-        // The file is written here too, for a start with Run-AstroHybrid.bat.
+        // For a start with Run-AstroHybrid.bat.
         private void SaveKeyboard()
         {
             _mainViewModel.OnPropertyChanged(nameof(MainWindowViewModel.Settings));
-            KeyBindings.TryWriteFile(_mainViewModel.Settings, Path.Combine(_mainViewModel.RootDirectory, "Build", "RunHybrid"), out _);
+            var runHybrid = Path.Combine(_mainViewModel.RootDirectory, "Build", "RunHybrid");
+            KeyBindings.TryWriteFile(_mainViewModel.Settings, runHybrid, out _);
+            ButtonPrompts.RemoveOutdated(ButtonPrompts.Labels(_mainViewModel.Settings, WindowsKeyboard.ReadLayout()), () => PromptFiles.Find(runHybrid), runHybrid);
         }
     }
 }

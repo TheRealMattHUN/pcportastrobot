@@ -11,7 +11,9 @@ project, please retain this notice and clearly credit the original repository
 Community contributors:
 - @mlmarcus (AMD FSR Frame Generation, Switch gyro zero-rate offset fix)
 - @LeungZ9 (ZArchive app0.zar dump support)
-- @mucahitpuren (keyboard and mouse bindings, the base of this version's keymap file and default keys)
+- @mucahitpuren (keyboard and mouse bindings, the base of this version's keymap file and default keys; keyboard
+  button prompts, the base of this version's)
+- @saulob (the button textures of the game and how to replace them, for the keyboard button prompts)
 
 Not affiliated with or endorsed by Sony Interactive Entertainment, Team ASOBI,
 NVIDIA, or AMD.

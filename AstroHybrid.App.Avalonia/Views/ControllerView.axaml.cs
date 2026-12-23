@@ -86,10 +86,11 @@ public partial class ControllerView : UserControl, IPageRefresh
         PadList.ItemsSource = pads.Count > 0 ? pads : [new GamePadInfo("Play with keyboard and mouse, or connect a DualSense", "")];
     }
 
-    // The file is written here too, for a start from a terminal.
+    // For a start from a terminal.
     private void SaveKeyboard()
     {
         _backend.WriteKeyBindings(_settings);
+        _backend.RemoveOutdatedButtonPrompts(_settings);
         try
         {
             _backend.SaveSettings(_settings);

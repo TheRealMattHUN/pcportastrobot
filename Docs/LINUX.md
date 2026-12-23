@@ -140,7 +140,10 @@ You can change the keys on the Controller page. The launcher writes them to `Bui
 one and at every start of the game, and `astrohybrid.py run --hybrid` gives that file to the game, also from a terminal.
 
 `--env ASTROHYBRID_KEYMAP <file>` starts it with your own keys. [Source/README.md](../Source/README.md#keyboard-and-mouse)
-describes the file.
+describes the file. With your own file the game keeps its PlayStation button pictures.
+
+The launcher also writes `Build/RunHybrid/prompts.bin`, with which the [button prompts](../README.md#button-prompts) show
+your keys. `--env ASTROHYBRID_PROMPTS 0` turns that off.
 
 If your desktop does not let the game capture the mouse, the camera stops when the cursor reaches the edge of the
 screen. You can bind keys for the camera in the launcher.

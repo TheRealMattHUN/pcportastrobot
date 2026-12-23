@@ -308,6 +308,9 @@ def launch_environment(args: argparse.Namespace) -> dict[str, str]:
         # The keyboard and mouse bindings, which the launcher writes. The game runs in this folder.
         if (RUN_HYBRID / "keymap.txt").is_file():
             env.setdefault("ASTROHYBRID_KEYMAP", "keymap.txt")
+            # The button pictures the launcher drew for those bindings.
+            if dict(args.env).get("ASTROHYBRID_KEYMAP", env["ASTROHYBRID_KEYMAP"]) == "keymap.txt" and (RUN_HYBRID / "prompts.bin").is_file():
+                env.setdefault("ASTROHYBRID_PROMPTS", "prompts.bin")
         # Kyty's settings file only fills what nothing above and no one else set. ASTROHYBRID_KYTY_PRESET=0 leaves it out.
         if dict(args.env).get("ASTROHYBRID_KYTY_PRESET", env.get("ASTROHYBRID_KYTY_PRESET")) != "0":
             for name, value in kyty_settings().items():

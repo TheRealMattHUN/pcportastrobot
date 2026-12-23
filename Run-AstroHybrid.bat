@@ -62,6 +62,8 @@ if not defined KYTY_GPU_WIDTH set KYTY_GPU_WIDTH=1920
 if not defined KYTY_GPU_HEIGHT set KYTY_GPU_HEIGHT=1080
 rem The keyboard and mouse bindings, for a start without the launcher. The launcher writes the file.
 if not defined ASTROHYBRID_KEYMAP if exist "%ROOT%Build\RunHybrid\keymap.txt" set ASTROHYBRID_KEYMAP=keymap.txt
+rem The button pictures the launcher drew for those bindings.
+if "%ASTROHYBRID_KEYMAP%"=="keymap.txt" if not defined ASTROHYBRID_PROMPTS if exist "%ROOT%Build\RunHybrid\prompts.bin" set ASTROHYBRID_PROMPTS=prompts.bin
 rem Shader preparation (launcher, ShaderPrep.cs): ASTROHYBRID_PRINT_ENV=1 prints the environment the game
 rem would start with and returns without starting it. The launcher prepares shaders with exactly these
 rem variables, so the prepared caches are the ones the game opens: Kyty drops a program cache written

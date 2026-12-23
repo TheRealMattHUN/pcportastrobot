@@ -151,8 +151,8 @@ jobs:
         run: |
           set -euo pipefail
           cmake -S Tools/KytyPS5-jetsku -B Build/kyty-clang -DBUILD_TESTING=ON
-          cmake --build Build/kyty-clang --parallel 2 --target controller_settings_tests host_input_tests swapchain_acquire_tests vram_budget_tests
-          ctest --test-dir Build/kyty-clang --output-on-failure --timeout 30 -R '^(controller_settings|host_input|vram_budget|swapchain_acquire)$'
+          cmake --build Build/kyty-clang --parallel 2 --target controller_settings_tests host_input_tests button_prompts_tests swapchain_acquire_tests vram_budget_tests
+          ctest --test-dir Build/kyty-clang --output-on-failure --timeout 30 -R '^(controller_settings|host_input|button_prompts|vram_budget|swapchain_acquire)$'
 
       - name: Upload kyty_gpu.so
         uses: actions/upload-artifact@v4

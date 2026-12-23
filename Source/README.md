@@ -98,6 +98,36 @@ MouseInvertY=0
 The game's error output names every line that was skipped. The constants for the feel of the camera, the tilt and the
 shake are at the top of `src/libs/hostPad.cpp`.
 
+### Button prompts
+
+Patch `0009` shows the bound keys on the game's button pictures while the keyboard or the mouse is in use.
+`ASTROHYBRID_PROMPTS=<path>` names the table with the pictures. A relative path starts at `Build/RunHybrid`. Without the
+variable, with `0`, or with a table that is damaged or has another version, the game keeps its own pictures.
+
+- **Table:** the launchers write `Build/RunHybrid/prompts.bin` before the game starts, from the textures in the player's
+  own game. It holds each button texture as the game has it and a version with the key. They build it again when the keys,
+  the keyboard layout, the game files or the drawing code changed. A file that is missing from the loose dump comes from
+  `app0.zar` or the package. `AstroHybrid.Input/Prompts` holds the format and the drawing.
+  The table contains game artwork, so never publish one.
+- **Pictures:** the texture cache compares the upload of a 64 KB BC7 texture with the table. The keyboard version goes into
+  a separate image without a guest address, and only a shader that samples the button gets it. The game's memory and the
+  game's own image keep the game's bytes. So a key can never end up in what the GPU writes, copies or reads back.
+- **When the button stays:** the game's own picture is shown when anything wrote to its image since the upload, and when the
+  GPU owned the memory, or a readback was on its way there, at the upload.
+- **Change of device:** it takes effect after a flip. Each keyboard picture is uploaded once, the first time it is shown.
+- **Device in use:** a bound key or mouse button, or a button of the controller. A stick or a trigger counts once it
+  is pushed past half its way. Only the controller of player 1 counts. Moving the mouse, tilting the controller and
+  touching its touchpad do not count. A game that starts without a DualSense starts with the keys.
+
+These are test badges before and after, on the 3 mip levels that get a key. They are not the game's pictures.
+
+![Test badges before and after](../docs/screenshots/button-prompts.png)
+
+The launchers pass `ASTROHYBRID_PROMPTS=0` when the player turned the prompts off or when the key file or the table could not
+be written. They draw nothing when `ASTROHYBRID_KEYMAP` names a player's own file, because the pictures would show the
+launcher's keys. When the key file could not be written, the game uses its default keys, also when an old file is still
+there.
+
 ## AnyPS5 system libraries and relinker
 
 Base: https://github.com/boykopovar/AnyPS5, commit `319621ba2e578bd053b0baba2877fe70520e0737` (on `main`).

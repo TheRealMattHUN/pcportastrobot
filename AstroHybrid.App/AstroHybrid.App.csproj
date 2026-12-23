@@ -104,8 +104,9 @@
     </Compile>
     <Compile Include="Models\AppSettings.cs" />
     <Compile Include="Models\GameInfo.cs" />
-    <Compile Include="..\AstroHybrid.Input\*.cs" LinkBase="Input" />
+    <Compile Include="..\AstroHybrid.Input\**\*.cs" LinkBase="Input" />
     <Compile Include="Services\WindowsKeyboard.cs" />
+    <Compile Include="Services\PromptFiles.cs" />
     <Compile Include="Services\SettingsManager.cs" />
     <Compile Include="Services\GameValidator.cs" />
     <Compile Include="Services\GameSource.cs" />
@@ -157,6 +158,9 @@
     </Compile>
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="..\AstroHybrid.App.Avalonia\Assets\Fonts\selawkb.ttf">
+      <LogicalName>selawkb.ttf</LogicalName>
+    </EmbeddedResource>
     <EmbeddedResource Include="Properties\Resources.resx">
       <Generator>ResXFileCodeGenerator</Generator>
       <LastGenOutput>Resources.Designer.cs</LastGenOutput>

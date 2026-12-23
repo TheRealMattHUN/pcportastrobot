@@ -91,6 +91,15 @@ The Controller page of the launcher lists every control with a main and a second
 
 The launcher shows the keys as your keyboard layout names them. `F1`, `F2`, `F7`, `F8`, `F11` and `Alt+Enter` belong to the game window and cannot be chosen.
 
+### Button prompts
+
+While you use the keyboard or the mouse, the buttons on the game's screen show your keys. After you use the DualSense they are the game's own again.
+
+- This covers Cross, Circle, Square, Triangle, L1, R1, L2 and R2. The launcher draws the keys onto the pictures from your copy of the game when you press Play, and again after you change a key.
+- Sticks, L3, R3, the D-pad, the touchpad, Options and the microphone button keep their PlayStation pictures. So does a button without a key.
+- If the game's pictures cannot be read, the game starts with its own.
+- **Show my keys in the game's button prompts** on the Controller page turns this off.
+
 ## Saves
 
 Your saves are in `Build/RunHybrid/_sd_mem`. Repairing, rebuilding or removing the game does not touch them.

@@ -212,7 +212,8 @@ public partial class MainWindow : Window
                 return;
             }
         }
-        _backend.StartGame(_settings);
+        _backend.SetStatus("Preparing the button prompts...", true);
+        _backend.StartGame(_settings, await _backend.WriteButtonPromptsAsync(_settings));
     }
 
     private void StopGame(object? sender, RoutedEventArgs e) => _backend.StopGame();

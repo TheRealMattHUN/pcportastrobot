@@ -5,13 +5,17 @@ using System.IO.Compression;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
+using AstroHybrid.App.Tests;
 using AstroHybrid.App.Avalonia.Services;
+using AstroHybrid.Input;
+using AstroHybrid.Input.Prompts;
 
 CheckRunArguments();
 CheckFullVersionSettings();
 CheckDualSenseDetection();
 DisplaySizeTests.Check();
 KeyBindingTests.Check();
+ButtonPromptTests.Check();
 if (!OperatingSystem.IsLinux())
 {
     Console.WriteLine("Settings and argument checks passed. Process lifecycle checks require Linux.");
@@ -43,6 +47,7 @@ if sys.argv[1] == "prepare":
     sys.exit(0)
 if sys.argv[1] == "run":
     print("final stdout", flush=True)
+    print("arguments", *sys.argv, flush=True)
     print("final stderr", file=sys.stderr, flush=True)
     sys.exit(17)
 a = threading.Thread(target=emit, args=(sys.stdout, "out-"))
@@ -62,15 +67,33 @@ b.join()
         states.Enqueue(running);
         if (!running) exited.TrySetResult(true);
     };
-    backend.StartGame(settings);
+    ZArchiveFixture.Write(Path.Combine(backend.HybridDirectory, "app0.zar"), ButtonPromptTests.GameFiles(), compressed: true);
+    var prompts = Path.Combine(backend.HybridDirectory, ButtonPrompts.FileName);
+    Environment.SetEnvironmentVariable(KeyBindings.PathVariable, "/mine.txt");
+    Require(!await backend.WriteButtonPromptsAsync(settings) && !File.Exists(prompts), "Prompts were drawn for a player's own key file");
+    Environment.SetEnvironmentVariable(KeyBindings.PathVariable, null);
+    Require(await backend.WriteButtonPromptsAsync(settings) && File.Exists(prompts), "The button prompts were not drawn");
+    backend.StartGame(settings, keysInPrompts: false);
     await exited.Task.WaitAsync(TimeSpan.FromSeconds(10));
     Require(!backend.GameRunning && backend.StatusMessage == "Game exited (code 17)",
         "Incorrect game exit state: " + backend.StatusMessage);
     Require(states.SequenceEqual(new[] { true, false }), "Invalid game state transition");
+    Require(output.Any(line => line.EndsWith("--env ASTROHYBRID_PROMPTS 0")), "The game was not told to keep its own button pictures");
     Require(output.Contains("final stdout") && output.Contains("final stderr"), "Final process output was lost");
     Require(File.ReadLines(Path.Combine(backend.HybridDirectory, "keymap.txt")).Contains("MouseSensitivity=2.0"),
         "The key bindings were not written before the game started");
+    Require(!output.Any(line => line.Contains(KeyBindings.PathVariable)), "The keys just written were not used");
     CheckSupportLogs(backend);
+
+    var keymap = Path.Combine(backend.HybridDirectory, KeyBindings.FileName);
+    File.Delete(keymap);
+    Directory.CreateDirectory(keymap);
+    exited = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+    backend.StartGame(settings, keysInPrompts: true);
+    await exited.Task.WaitAsync(TimeSpan.FromSeconds(10));
+    Directory.Delete(keymap);
+    Require(output.Any(line => line.EndsWith("--env ASTROHYBRID_KEYMAP  --env ASTROHYBRID_PROMPTS 0")),
+        "The game was not told to use its default keys and buttons after the key bindings could not be written");
 
     var result = await backend.CheckAsync(root).WaitAsync(TimeSpan.FromSeconds(10));
     var lines = result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
